@@ -40,6 +40,7 @@ def build_cave_mesh(
     floor_roughness: float = 0.35,
     rock_scale: float = 1.0,
     corridor_distortion: float = 0.0,
+    corridor_distortion_scale: float = 1.0,
 ) -> Tuple[List[Vector3], List[Face]]:
     if tunnel_width <= 0.0 or tunnel_height <= 0.0:
         raise ValueError("Tunnel width and height must be positive.")
@@ -49,6 +50,8 @@ def build_cave_mesh(
         raise ValueError("Rock scale must be positive.")
     if corridor_distortion < 0.0:
         raise ValueError("Corridor distortion cannot be negative.")
+    if corridor_distortion_scale <= 0.0:
+        raise ValueError("Corridor distortion scale must be positive.")
     corridor_distortion = min(corridor_distortion, 1.0)
 
     half_width = tunnel_width * 0.5
@@ -172,8 +175,13 @@ def build_cave_mesh(
     )
     corridor_shape_noise = (
         make_noise_field(
-            SAMPLES_PER_SEGMENT * 2,
-            3.5,
+            max(
+                1,
+                round(
+                    SAMPLES_PER_SEGMENT * 2 * corridor_distortion_scale
+                ),
+            ),
+            3.5 * corridor_distortion_scale,
             0xB5297A4D,
         )
         if corridor_distortion > 0.0
@@ -665,6 +673,7 @@ def build_cave_system_mesh(
     floor_roughness: float = 0.35,
     rock_scale: float = 1.0,
     corridor_distortion: float = 0.0,
+    corridor_distortion_scale: float = 1.0,
 ) -> Tuple[List[Vector3], List[Face]]:
     vertices = []
     faces = []
@@ -698,6 +707,7 @@ def build_cave_system_mesh(
             floor_roughness=floor_roughness,
             rock_scale=rock_scale,
             corridor_distortion=corridor_distortion,
+            corridor_distortion_scale=corridor_distortion_scale,
         )
         path_offsets.append(len(vertices))
         path_boundary_loops.append(_boundary_loops(path_faces))
@@ -957,6 +967,7 @@ def append_cave_entrance_extension(
     floor_roughness: float = 0.35,
     rock_scale: float = 1.0,
     corridor_distortion: float = 0.0,
+    corridor_distortion_scale: float = 1.0,
 ) -> Tuple[Vector3, Vector3, float, Vector3]:
     direction_length = math.sqrt(
         sum(component * component for component in outward_direction)
@@ -988,6 +999,7 @@ def append_cave_entrance_extension(
         floor_roughness=floor_roughness,
         rock_scale=rock_scale,
         corridor_distortion=corridor_distortion,
+        corridor_distortion_scale=corridor_distortion_scale,
     )
     extension_entrances = cap_cave_entrances(
         extension_vertices,

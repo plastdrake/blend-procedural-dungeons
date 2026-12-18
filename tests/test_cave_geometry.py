@@ -64,7 +64,7 @@ class CaveGeometryTests(unittest.TestCase):
             )
         )
 
-    def test_chamber_rockiness_reaches_the_floor_and_ceiling_caps(self):
+    def test_chamber_rockiness_reaches_the_ceiling_cap(self):
         smooth_vertices, _ = build_chamber_volume_mesh(
             center=(0.0, 0.0, 0.0),
             width=10.0,
@@ -81,14 +81,13 @@ class CaveGeometryTests(unittest.TestCase):
             roughness=1.0,
             seed=41,
         )
-        cap_vertex_count = 1 + 5 * 64
-
+        ceiling_start = 27 * 64 + 17 * 17
         self.assertGreater(
             max(
                 math.dist(smooth, rocky)
                 for smooth, rocky in zip(
-                    smooth_vertices[:cap_vertex_count],
-                    rocky_vertices[:cap_vertex_count],
+                    smooth_vertices[ceiling_start:],
+                    rocky_vertices[ceiling_start:],
                 )
             ),
             0.1,
@@ -138,12 +137,14 @@ class CaveGeometryTests(unittest.TestCase):
             0.5,
         )
 
-    def test_chamber_floor_and_ceiling_have_flat_caps(self):
+    def test_chamber_caps_use_quad_grid_and_floor_can_be_flat(self):
         vertices, faces = build_chamber_volume_mesh(
             center=(0.0, 0.0, 0.0),
             width=10.0,
             length=6.0,
             height=8.0,
+            roughness=0.0,
+            floor_roughness=0.0,
         )
         bottom_z = min(vertex[2] for vertex in vertices)
         top_z = max(vertex[2] for vertex in vertices)
@@ -154,8 +155,16 @@ class CaveGeometryTests(unittest.TestCase):
             vertex for vertex in vertices if abs(vertex[2] - top_z) < 1e-8
         ]
 
-        self.assertGreater(len(bottom_vertices), 3)
-        self.assertGreater(len(top_vertices), 3)
+        self.assertGreater(len(bottom_vertices), 100)
+        self.assertGreater(len(top_vertices), 100)
+        self.assertTrue(all(len(face) == 4 for face in faces))
+        self.assertTrue(all(len(set(face)) == 4 for face in faces))
+        self.assertAlmostEqual(
+            max(vertex[2] for vertex in bottom_vertices)
+            - min(vertex[2] for vertex in bottom_vertices),
+            0.0,
+            places=6,
+        )
         self.assertGreater(
             max(math.hypot(vertex[0], vertex[1]) for vertex in bottom_vertices),
             0.5,
@@ -167,6 +176,68 @@ class CaveGeometryTests(unittest.TestCase):
                 edge = tuple(sorted((first, second)))
                 edge_counts[edge] = edge_counts.get(edge, 0) + 1
         self.assertTrue(all(count == 2 for count in edge_counts.values()))
+
+    def test_room_floor_unevenness_is_bounded_and_walkable(self):
+        flat_vertices, _ = build_chamber_volume_mesh(
+            center=(0.0, 0.0, 0.0),
+            width=10.0,
+            length=6.0,
+            height=8.0,
+            roughness=0.0,
+            seed=41,
+            floor_roughness=0.0,
+        )
+        uneven_vertices, _ = build_chamber_volume_mesh(
+            center=(0.0, 0.0, 0.0),
+            width=10.0,
+            length=6.0,
+            height=8.0,
+            roughness=0.0,
+            seed=41,
+            floor_roughness=1.0,
+        )
+        walkable_vertices, _ = build_chamber_volume_mesh(
+            center=(0.0, 0.0, 0.0),
+            width=10.0,
+            length=6.0,
+            height=8.0,
+            roughness=0.0,
+            seed=41,
+            floor_roughness=0.35,
+        )
+        floor_differences = [
+            abs(uneven[2] - flat[2])
+            for flat, uneven in zip(flat_vertices, uneven_vertices)
+            if flat[2] < -3.8
+        ]
+
+        self.assertGreater(max(floor_differences), 0.1)
+        self.assertLessEqual(max(floor_differences), 0.25)
+        self.assertAlmostEqual(
+            min(vertex[2] for vertex in uneven_vertices),
+            -4.0,
+            places=6,
+        )
+        floor_grid = walkable_vertices[27 * 64 : 27 * 64 + 17 * 17]
+        max_grade = 0.0
+        for x_index in range(17):
+            for y_index in range(17):
+                current = floor_grid[x_index * 17 + y_index]
+                if x_index < 16:
+                    neighbor = floor_grid[(x_index + 1) * 17 + y_index]
+                    max_grade = max(
+                        max_grade,
+                        abs(current[2] - neighbor[2])
+                        / math.dist(current[:2], neighbor[:2]),
+                    )
+                if y_index < 16:
+                    neighbor = floor_grid[x_index * 17 + y_index + 1]
+                    max_grade = max(
+                        max_grade,
+                        abs(current[2] - neighbor[2])
+                        / math.dist(current[:2], neighbor[:2]),
+                    )
+        self.assertLessEqual(max_grade, math.tan(math.radians(12.0)))
 
     def test_chamber_noise_scale_changes_rock_feature_size(self):
         fine_vertices, _ = build_chamber_volume_mesh(
@@ -303,6 +374,52 @@ class CaveGeometryTests(unittest.TestCase):
             ][1]
             self.assertLessEqual(left_y, -2.0 + 1e-6)
             self.assertGreaterEqual(right_y, 2.0 - 1e-6)
+
+    def test_corridor_distortion_scale_broadens_longitudinal_features(self):
+        stations = generate_stations(8, 5.0, 8, 0.0, 0, 2.0)
+        regular_vertices, _ = build_cave_mesh(
+            stations,
+            4.0,
+            3.0,
+            0.0,
+            8,
+            floor_roughness=0.0,
+        )
+        ring_size = ARCH_SEGMENTS + 2 * WALL_SEGMENTS + FLOOR_SEGMENTS
+        left_wall_index = 1
+        scale_vertices = []
+        for distortion_scale in (0.5, 4.0):
+            vertices, _ = build_cave_mesh(
+                stations,
+                4.0,
+                3.0,
+                0.0,
+                8,
+                floor_roughness=0.0,
+                corridor_distortion=1.0,
+                corridor_distortion_scale=distortion_scale,
+            )
+            scale_vertices.append(vertices)
+
+        def average_adjacent_bump_change(vertices):
+            bumps = [
+                math.dist(
+                    regular_vertices[
+                        station_index * ring_size + left_wall_index
+                    ],
+                    vertices[station_index * ring_size + left_wall_index],
+                )
+                for station_index in range(len(stations))
+            ]
+            return sum(
+                abs(first - second)
+                for first, second in zip(bumps, bumps[1:])
+            ) / (len(bumps) - 1)
+
+        self.assertLess(
+            average_adjacent_bump_change(scale_vertices[1]),
+            average_adjacent_bump_change(scale_vertices[0]),
+        )
 
     def test_cap_cave_entrances_closes_only_open_route_ends(self):
         paths = build_guided_cave_paths(

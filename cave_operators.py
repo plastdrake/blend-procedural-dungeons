@@ -160,6 +160,7 @@ class CAVECRAFTER_OT_generate(bpy.types.Operator):
                         seed=settings.seed + index * 1597,
                         noise_scale=rock_noise_scale,
                         shape_distortion=shape_distortion,
+                        floor_roughness=settings.floor_roughness,
                     )
                     for index, (
                         center,
@@ -203,6 +204,9 @@ class CAVECRAFTER_OT_generate(bpy.types.Operator):
                 floor_roughness=settings.floor_roughness,
                 rock_scale=settings.rock_noise_scale,
                 corridor_distortion=settings.corridor_distortion,
+                corridor_distortion_scale=(
+                    settings.corridor_distortion_scale
+                ),
             )
             entrances = cap_cave_entrances(
                 vertices,

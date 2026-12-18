@@ -142,6 +142,7 @@ require(
         "roughness",
         "rock_noise_scale",
         "corridor_distortion",
+        "corridor_distortion_scale",
         "floor_roughness",
     ],
     "Procedural panel controls or draw order changed.",
@@ -172,6 +173,7 @@ require(
         "roughness",
         "rock_noise_scale",
         "corridor_distortion",
+        "corridor_distortion_scale",
         "floor_roughness",
     ],
     "Guide-based panel controls or draw order changed.",
@@ -258,6 +260,7 @@ try:
         "roughness",
         "rock_noise_scale",
         "corridor_distortion",
+        "corridor_distortion_scale",
         "merge_resolution",
         "floor_roughness",
     )

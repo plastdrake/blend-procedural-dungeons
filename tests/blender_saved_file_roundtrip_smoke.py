@@ -54,6 +54,7 @@ try:
     settings.roughness = 0.23
     settings.rock_noise_scale = 1.4
     settings.corridor_distortion = 0.15
+    settings.corridor_distortion_scale = 3.5
     settings.floor_roughness = 0.42
 
     require(
@@ -105,6 +106,7 @@ try:
         "roughness": 0.23,
         "rock_noise_scale": 1.4,
         "corridor_distortion": 0.15,
+        "corridor_distortion_scale": 3.5,
         "floor_roughness": 0.42,
     }
 

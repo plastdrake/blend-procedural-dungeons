@@ -62,10 +62,12 @@ blender --command extension build
   values create broader, larger rocks; smaller values add finer detail. The
   same scale value uses a consistent world-space feature size in rooms,
   regardless of their dimensions.
-- **Corridor Distortion** adds adjustable broad, outward-only irregularity to
-  passage walls and ceilings. Set it to zero for a consistent corridor profile.
+- **Corridor Distortion** controls the amount of outward-only irregularity on
+  passage walls and ceilings. **Distortion Scale** independently controls the
+  size of those broad features; larger values create longer, wider bulges.
+  Set distortion to zero for a consistent corridor profile.
 - **Floor Unevenness** adds subtle, adjustable relief across the walking
-  surface, separately from the wall and ceiling rock detail.
+  surface and room floors, separately from the wall and ceiling rock detail.
 - **Turn Angle** controls how sharply the route can change direction.
 - **Layout Mode** switches between seeded procedural generation and guide-based
   authoring. Guide mode uses editable curves and dimensioned room volumes in

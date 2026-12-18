@@ -175,6 +175,16 @@ class CAVECRAFTER_PG_settings(bpy.types.PropertyGroup):
         min=0.0,
         max=1.0,
     )
+    corridor_distortion_scale: FloatProperty(
+        name="Distortion Scale",
+        description=(
+            "Controls the size of broad corridor bulges independently of "
+            "their amount; larger values create wider features"
+        ),
+        default=2.0,
+        min=0.5,
+        max=8.0,
+    )
     merge_resolution: FloatProperty(
         name="Merge Resolution",
         description=(

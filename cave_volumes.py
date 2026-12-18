@@ -22,6 +22,7 @@ def build_chamber_volume_mesh(
     seed: int = 0,
     noise_scale: float = 1.0,
     shape_distortion: float = 0.0,
+    floor_roughness: float = 0.35,
 ) -> Tuple[List[Vector3], List[Face]]:
     if width <= 0.0 or length <= 0.0 or height <= 0.0:
         raise ValueError("Chamber width, length, and height must be positive.")
@@ -122,63 +123,7 @@ def build_chamber_volume_mesh(
             * math.sin(1.4 * z / scale + 0.7 * y / scale + shape_phase)
         )
 
-    def displace_cap_point(point, normal_z):
-        displacement = (
-            rock_shape(*point) * displacement_limit
-            + shape_noise(*point) * shape_displacement_limit
-        )
-        return (
-            point[0],
-            point[1],
-            max(
-                -half_height,
-                min(
-                    half_height,
-                    point[2] + normal_z * displacement,
-                ),
-            ),
-        )
-
-    def make_cap(z):
-        rings = []
-        cap_radius = signed_power(
-            math.sin(
-                math.pi * cap_latitude_index / latitude_segments
-            )
-        )
-
-        def append_cap_vertex(point):
-            normal_z = 1.0 if z > 0.0 else -1.0
-            ring_vertex = len(vertices)
-            vertices.append(displace_cap_point(point, normal_z))
-            return ring_vertex
-
-        for ring_scale in (0.12, 0.25, 1.0 / 3.0, 2.0 / 3.0, 1.0):
-            ring = []
-            for longitude_index in range(longitude_segments):
-                longitude = math.tau * longitude_index / longitude_segments
-                point = (
-                    half_width * cap_radius * ring_scale * math.cos(longitude),
-                    half_length * cap_radius * ring_scale * math.sin(longitude),
-                    z,
-                )
-                if ring_scale == 1.0 / 3.0:
-                    ring.append(len(vertices))
-                    vertices.append(point)
-                else:
-                    ring.append(append_cap_vertex(point))
-            rings.append(ring)
-        return rings
-
     vertices = []
-    south_center_index = len(vertices)
-    vertices.append(
-        displace_cap_point(
-            (0.0, 0.0, -half_height),
-            -1.0,
-        )
-    )
-    south_cap_rings = make_cap(-half_height)
     rings = []
     for latitude_index in range(
         cap_latitude_index,
@@ -243,35 +188,121 @@ def build_chamber_volume_mesh(
             vertices.append(displaced_point)
         rings.append(ring)
 
-    north_cap_rings = make_cap(half_height)
-    north_index = len(vertices)
-    vertices.append(
-        displace_cap_point(
-            (0.0, 0.0, half_height),
-            1.0,
-        )
+    cap_radius = signed_power(
+        math.sin(math.pi * cap_latitude_index / latitude_segments)
     )
+    cap_grid_segments = longitude_segments // 4
+    cap_square_scale = 0.72
+    floor_roughness = max(0.0, min(floor_roughness, 1.0))
+
+    def make_cap_grid(z, is_floor):
+        half_cap_width = half_width * cap_radius * cap_square_scale
+        half_cap_length = half_length * cap_radius * cap_square_scale
+        raw_cap_noise = []
+        if (is_floor and floor_roughness > 0.0) or not is_floor:
+            for x_index in range(cap_grid_segments + 1):
+                x = (
+                    -half_cap_width
+                    + 2.0 * half_cap_width * x_index / cap_grid_segments
+                )
+                noise_column = []
+                for y_index in range(cap_grid_segments + 1):
+                    y = (
+                        -half_cap_length
+                        + 2.0 * half_cap_length * y_index / cap_grid_segments
+                    )
+                    if is_floor:
+                        noise_column.append(
+                            0.65 * shape_noise(x, y, z)
+                            + 0.35 * rock_shape(x, y, z)
+                        )
+                    else:
+                        noise_column.append(
+                            rock_shape(x, y, z) * displacement_limit
+                            + shape_noise(x, y, z)
+                            * shape_displacement_limit
+                        )
+                raw_cap_noise.append(noise_column)
+        cap_noise_values = [
+            noise for column in raw_cap_noise for noise in column
+        ]
+        cap_noise_min = min(cap_noise_values, default=0.0)
+        cap_noise_max = max(cap_noise_values, default=0.0)
+        cap_noise_range = max(cap_noise_max - cap_noise_min, 1e-8)
+        floor_relief = (
+            min(0.45, min(width, length) * 0.04) * floor_roughness
+        )
+        ceiling_relief = min(
+            min(width, length, height) * 0.22,
+            displacement_limit + shape_displacement_limit,
+        )
+        floor_noise_scale = min(
+            1.0,
+            floor_relief / cap_noise_range,
+        )
+        ceiling_noise_scale = min(
+            1.0,
+            ceiling_relief / cap_noise_range,
+        )
+
+        grid = []
+        for x_index in range(cap_grid_segments + 1):
+            x = (
+                -half_cap_width
+                + 2.0 * half_cap_width * x_index / cap_grid_segments
+            )
+            column = []
+            for y_index in range(cap_grid_segments + 1):
+                y = (
+                    -half_cap_length
+                    + 2.0 * half_cap_length * y_index / cap_grid_segments
+                )
+                point = (x, y, z)
+                if is_floor and floor_roughness > 0.0:
+                    noise = raw_cap_noise[x_index][y_index]
+                    point = (
+                        x,
+                        y,
+                        z + (noise - cap_noise_min) * floor_noise_scale,
+                    )
+                elif not is_floor:
+                    noise = raw_cap_noise[x_index][y_index]
+                    point = (
+                        x,
+                        y,
+                        z + (noise - cap_noise_max) * ceiling_noise_scale,
+                    )
+                column.append(len(vertices))
+                vertices.append(point)
+            grid.append(column)
+
+        boundary = []
+        for longitude_index in range(longitude_segments):
+            shifted_index = (
+                longitude_index + cap_grid_segments // 2
+            ) % longitude_segments
+            side = shifted_index // cap_grid_segments
+            offset = shifted_index % cap_grid_segments
+            if side == 0:
+                grid_x, grid_y = cap_grid_segments, offset
+            elif side == 1:
+                grid_x, grid_y = cap_grid_segments - offset, cap_grid_segments
+            elif side == 2:
+                grid_x, grid_y = 0, cap_grid_segments - offset
+            else:
+                grid_x, grid_y = offset, 0
+            boundary.append(grid[grid_x][grid_y])
+        return grid, boundary
+
+    south_cap_grid, south_cap_boundary = make_cap_grid(-half_height, True)
+    north_cap_grid, north_cap_boundary = make_cap_grid(half_height, False)
     faces = []
     for longitude_index in range(longitude_segments):
         next_longitude = (longitude_index + 1) % longitude_segments
         faces.append(
             (
-                south_center_index,
-                south_cap_rings[0][next_longitude],
-                south_cap_rings[0][longitude_index],
-            )
-        )
-        faces.append(
-            (
-                north_cap_rings[0][longitude_index],
-                north_cap_rings[0][next_longitude],
-                north_index,
-            )
-        )
-        faces.append(
-            (
-                south_cap_rings[-1][longitude_index],
-                south_cap_rings[-1][next_longitude],
+                south_cap_boundary[longitude_index],
+                south_cap_boundary[next_longitude],
                 rings[0][next_longitude],
                 rings[0][longitude_index],
             )
@@ -280,31 +311,10 @@ def build_chamber_volume_mesh(
             (
                 rings[-1][longitude_index],
                 rings[-1][next_longitude],
-                north_cap_rings[-1][next_longitude],
-                north_cap_rings[-1][longitude_index],
+                north_cap_boundary[next_longitude],
+                north_cap_boundary[longitude_index],
             )
         )
-        for ring_index in range(len(south_cap_rings) - 1):
-            inner = south_cap_rings[ring_index]
-            outer = south_cap_rings[ring_index + 1]
-            faces.append(
-                (
-                    inner[longitude_index],
-                    inner[next_longitude],
-                    outer[next_longitude],
-                    outer[longitude_index],
-                )
-            )
-            inner = north_cap_rings[ring_index]
-            outer = north_cap_rings[ring_index + 1]
-            faces.append(
-                (
-                    inner[longitude_index],
-                    outer[longitude_index],
-                    outer[next_longitude],
-                    inner[next_longitude],
-                )
-            )
     for ring_index in range(len(rings) - 1):
         lower = rings[ring_index]
         upper = rings[ring_index + 1]
@@ -316,6 +326,32 @@ def build_chamber_volume_mesh(
                     lower[next_longitude],
                     upper[next_longitude],
                     upper[longitude_index],
+                )
+            )
+    for x_index in range(cap_grid_segments):
+        for y_index in range(cap_grid_segments):
+            south_lower_left = south_cap_grid[x_index][y_index]
+            south_lower_right = south_cap_grid[x_index + 1][y_index]
+            south_upper_right = south_cap_grid[x_index + 1][y_index + 1]
+            south_upper_left = south_cap_grid[x_index][y_index + 1]
+            faces.append(
+                (
+                    south_lower_left,
+                    south_upper_left,
+                    south_upper_right,
+                    south_lower_right,
+                )
+            )
+            north_lower_left = north_cap_grid[x_index][y_index]
+            north_lower_right = north_cap_grid[x_index + 1][y_index]
+            north_upper_right = north_cap_grid[x_index + 1][y_index + 1]
+            north_upper_left = north_cap_grid[x_index][y_index + 1]
+            faces.append(
+                (
+                    north_lower_left,
+                    north_lower_right,
+                    north_upper_right,
+                    north_upper_left,
                 )
             )
 
