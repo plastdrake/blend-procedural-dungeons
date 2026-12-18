@@ -69,9 +69,13 @@ def build_chamber_volume_mesh(
         min_dimension * 0.22,
     ) * roughness
     shape_displacement_limit = (
-        min_dimension * 0.28 * shape_distortion
+        min(
+            min_dimension * 0.28,
+            feature_size * 0.5,
+        )
+        * shape_distortion
     )
-    shape_noise_scale = 6.0 * noise_scale
+    shape_noise_scale = feature_size / 3.0
     shape_phase = random.Random(seed ^ 0x3C6EF372).uniform(0.0, math.tau)
     rock_field = RockNoiseField(noise_scale, seed)
 
@@ -86,7 +90,16 @@ def build_chamber_volume_mesh(
         )
 
     floor_relief = min(0.06, min(width, length) * 0.01)
-    subdivisions = 24
+    target_edge_length = min(0.3, feature_size / 5.0)
+    subdivisions = max(
+        24,
+        min(
+            128,
+            math.ceil(max(width, length, height) / target_edge_length),
+        ),
+    )
+    if subdivisions % 2:
+        subdivisions = min(128, subdivisions + 1)
     vertices = []
     faces = []
     vertex_indices = {}

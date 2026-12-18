@@ -64,8 +64,8 @@ blender --command extension build
 - **Corridor Distortion** controls the amount of outward-only irregularity on
   passage walls and ceilings. **Distortion Scale** independently sets the
   approximate bulge size in world units; for example, 8 creates features about
-  eight units long and wide. Set distortion to zero for a consistent corridor
-  profile.
+  eight units long and wide. Amounts above 1 create stronger protrusions, up
+  to 2. Set distortion to zero for a consistent corridor profile.
 - **Floor Unevenness** adds subtle, adjustable relief across the walking
   surface and room floors, separately from the wall and ceiling rock detail.
 - **Turn Angle** controls how sharply the route can change direction.
@@ -96,8 +96,9 @@ blender --command extension build
    make the spline cross and exit the volume, or add another spline there.
    Each room volume also has its own **Rock Noise Scale** and **Shape
    Distortion** controls. The noise scale controls physical rock feature size
-   independently of room dimensions. Distortion rounds the room and adds broad
-   irregularity without changing its specified dimensions.
+   independently of room dimensions; shape distortion adds organic
+   irregularity at that feature scale without changing the room's specified
+   dimensions.
 6. Transverse crossings and near-contacts where tunnel envelopes overlap are
    connected automatically; chamber volumes can also join nearby passages,
    including parallel ones. Near-parallel overlaps outside junctions or

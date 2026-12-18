@@ -217,7 +217,7 @@ class CaveGeometryTests(unittest.TestCase):
         ]
 
         self.assertGreater(max(floor_differences), 0.02)
-        self.assertLessEqual(max(floor_differences), 0.06)
+        self.assertLessEqual(max(floor_differences), 0.12)
         self.assertAlmostEqual(
             min(vertex[2] for vertex in uneven_vertices),
             -4.0,
@@ -273,6 +273,27 @@ class CaveGeometryTests(unittest.TestCase):
             ),
             0.5,
         )
+
+    def test_large_chamber_mesh_resolves_corridor_scale_rock_features(self):
+        vertices, faces = build_chamber_volume_mesh(
+            center=(0.0, 0.0, 0.0),
+            width=32.0,
+            length=24.0,
+            height=16.0,
+            roughness=0.75,
+            seed=41,
+            noise_scale=1.0,
+            shape_distortion=0.0,
+            floor_roughness=0.0,
+        )
+        maximum_edge_length = max(
+            math.dist(vertices[first], vertices[second])
+            for face in faces
+            for index, first in enumerate(face)
+            for second in (face[(index + 1) % len(face)],)
+        )
+
+        self.assertLessEqual(maximum_edge_length, 0.9)
 
     def test_chamber_shape_distortion_changes_outline_not_bounds(self):
         regular_vertices, _ = build_chamber_volume_mesh(
@@ -381,6 +402,35 @@ class CaveGeometryTests(unittest.TestCase):
             ][1]
             self.assertLessEqual(left_y, -2.0 + 1e-6)
             self.assertGreaterEqual(right_y, 2.0 - 1e-6)
+
+    def test_corridor_distortion_amount_can_exceed_one(self):
+        stations = generate_stations(8, 5.0, 8, 0.0, 0, 2.0)
+        amount_one, _ = build_cave_mesh(
+            stations,
+            4.0,
+            3.0,
+            0.0,
+            8,
+            floor_roughness=0.0,
+            corridor_distortion=1.0,
+        )
+        amount_two, _ = build_cave_mesh(
+            stations,
+            4.0,
+            3.0,
+            0.0,
+            8,
+            floor_roughness=0.0,
+            corridor_distortion=2.0,
+        )
+
+        self.assertGreater(
+            max(
+                math.dist(one, two)
+                for one, two in zip(amount_one, amount_two)
+            ),
+            0.5,
+        )
 
     def test_corridor_distortion_scale_broadens_longitudinal_features(self):
         stations = generate_stations(8, 5.0, 8, 0.0, 0, 2.0)

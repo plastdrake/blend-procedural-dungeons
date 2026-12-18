@@ -54,7 +54,7 @@ def build_cave_mesh(
         raise ValueError("Corridor distortion cannot be negative.")
     if corridor_distortion_scale <= 0.0:
         raise ValueError("Corridor distortion scale must be positive.")
-    corridor_distortion = min(corridor_distortion, 1.0)
+    corridor_distortion = min(corridor_distortion, 2.0)
 
     half_width = tunnel_width * 0.5
     shoulder_height = tunnel_height * PORTAL_HEIGHT_SCALE
