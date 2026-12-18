@@ -58,14 +58,14 @@ blender --command extension build
 - **Rockiness** controls irregular stone lobes and recessed seams on the walls,
   ceiling, passage joins, and room volumes. Set it to zero for smooth surfaces
   or raise it for stronger relief.
-- **Rock Noise Scale** sets the size of tunnel rock features globally. Larger
-  values create broader, larger rocks; smaller values add finer detail. The
-  same scale value uses a consistent world-space feature size in rooms,
-  regardless of their dimensions.
+- **Rock Noise Scale** sets the shared world-space size of rock features on
+  tunnel and room walls. Matching values use the same noise field scale,
+  regardless of room dimensions.
 - **Corridor Distortion** controls the amount of outward-only irregularity on
-  passage walls and ceilings. **Distortion Scale** independently controls the
-  size of those broad features; larger values create longer, wider bulges.
-  Set distortion to zero for a consistent corridor profile.
+  passage walls and ceilings. **Distortion Scale** independently sets the
+  approximate bulge size in world units; for example, 8 creates features about
+  eight units long and wide. Set distortion to zero for a consistent corridor
+  profile.
 - **Floor Unevenness** adds subtle, adjustable relief across the walking
   surface and room floors, separately from the wall and ceiling rock detail.
 - **Turn Angle** controls how sharply the route can change direction.

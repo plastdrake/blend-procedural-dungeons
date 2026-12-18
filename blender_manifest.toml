@@ -1,6 +1,6 @@
 schema_version = "1.0.0"
 id = "cave_crafter"
-version = "0.12.2"
+version = "0.12.3"
 name = "Cave Crafter"
 tagline = "Generate walkable procedural cave tunnels and chambers"
 maintainer = "plastdrake"

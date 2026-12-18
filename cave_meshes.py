@@ -7,6 +7,7 @@ from typing import List, Optional, Tuple
 
 if __package__:
     from .cave_domain import CavePath, Face, Station, Vector3
+    from .cave_noise import ROCK_FEATURE_SIZE, RockNoiseField
     from .cave_paths import (
         SAMPLES_PER_SEGMENT,
         _opening_half_span,
@@ -14,6 +15,7 @@ if __package__:
     )
 else:
     from cave_domain import CavePath, Face, Station, Vector3
+    from cave_noise import ROCK_FEATURE_SIZE, RockNoiseField
     from cave_paths import (
         SAMPLES_PER_SEGMENT,
         _opening_half_span,
@@ -40,7 +42,7 @@ def build_cave_mesh(
     floor_roughness: float = 0.35,
     rock_scale: float = 1.0,
     corridor_distortion: float = 0.0,
-    corridor_distortion_scale: float = 1.0,
+    corridor_distortion_scale: float = 6.0,
 ) -> Tuple[List[Vector3], List[Face]]:
     if tunnel_width <= 0.0 or tunnel_height <= 0.0:
         raise ValueError("Tunnel width and height must be positive.")
@@ -173,21 +175,6 @@ def build_cave_mesh(
         1.0 * rock_scale,
         0xC0FFEE,
     )
-    corridor_shape_noise = (
-        make_noise_field(
-            max(
-                1,
-                round(
-                    SAMPLES_PER_SEGMENT * 2 * corridor_distortion_scale
-                ),
-            ),
-            3.5 * corridor_distortion_scale,
-            0xB5297A4D,
-        )
-        if corridor_distortion > 0.0
-        else None
-    )
-
     station_distances = [0.0]
     for first, second in zip(stations, stations[1:]):
         station_distances.append(
@@ -204,60 +191,70 @@ def build_cave_mesh(
             + math.dist(first, second)
         )
     profile_perimeter = profile_distances[-1]
-    rock_columns = max(4, round(profile_perimeter / (2.5 * rock_scale)))
-    rock_rows = max(1, round(route_length / (2.5 * rock_scale)))
-    rock_cell_depth = route_length / rock_rows
-    rock_cell_height = profile_perimeter / rock_columns
-    rock_centers = {}
-    rock_row_range = (
-        range(rock_rows)
-        if closed
-        else range(-1, rock_rows + 2)
-    )
-    for row in rock_row_range:
-        for column in range(rock_columns):
-            cell_rng = random.Random(
-                seed
-                ^ 0x6A09E667
-                ^ (row * 73856093)
-                ^ (column * 19349663)
-            )
-            rock_centers[(row, column)] = (
-                (row + 0.5 + cell_rng.uniform(-0.22, 0.22))
-                * rock_cell_depth,
-                (column + 0.5 + cell_rng.uniform(-0.22, 0.22))
-                * rock_cell_height,
-            )
+    rock_field = RockNoiseField(rock_scale, seed)
 
-    def rock_shape_at(route_position: float, profile_position: float) -> float:
-        row = math.floor(route_position / rock_cell_depth)
-        column = math.floor(profile_position / rock_cell_height)
-        distances = []
-        for row_offset in (-1, 0, 1):
-            candidate_row = row + row_offset
-            row_key = candidate_row % rock_rows if closed else candidate_row
-            for column_offset in (-1, 0, 1):
-                column_key = (column + column_offset) % rock_columns
-                center_route, center_profile = rock_centers[
-                    (row_key, column_key)
-                ]
-                route_delta = abs(route_position - center_route)
-                if closed:
-                    route_delta = min(route_delta, route_length - route_delta)
-                profile_delta = abs(profile_position - center_profile)
-                profile_delta = min(
-                    profile_delta, profile_perimeter - profile_delta
+    def make_distance_noise_field(station_spacing: float, profile_spacing: float):
+        station_cells = max(1, round(route_length / station_spacing))
+        station_step = (
+            route_length / station_cells
+            if route_length > 1e-8
+            else station_spacing
+        )
+        profile_cells = max(1, round(profile_perimeter / profile_spacing))
+        profile_step = profile_perimeter / profile_cells
+        station_count = station_cells if closed else station_cells + 1
+        rng = random.Random(seed ^ 0xB5297A4D)
+        grid = [
+            [rng.uniform(-1.0, 1.0) for _ in range(profile_cells)]
+            for _ in range(station_count)
+        ]
+
+        def sample(station_position: float, profile_position: float) -> float:
+            station_coordinate = station_position / station_step
+            if closed:
+                station_coordinate %= station_cells
+                first_row = math.floor(station_coordinate)
+                second_row = (first_row + 1) % station_cells
+                station_blend = station_coordinate - first_row
+            else:
+                station_coordinate = max(
+                    0.0, min(float(station_cells), station_coordinate)
                 )
-                distances.append(
-                    math.hypot(
-                        route_delta / rock_cell_depth,
-                        profile_delta / rock_cell_height,
-                    )
-                )
-        distances.sort()
-        core = max(0.0, 1.0 - distances[0] / 0.78) ** 1.4
-        seam = max(0.0, 1.0 - (distances[1] - distances[0]) / 0.18)
-        return 0.9 * core - 0.42 * seam
+                first_row = min(math.floor(station_coordinate), station_cells - 1)
+                second_row = first_row + 1
+                station_blend = station_coordinate - first_row
+            profile_coordinate = (
+                profile_position / profile_step
+            ) % profile_cells
+            first_column = math.floor(profile_coordinate)
+            second_column = (first_column + 1) % profile_cells
+            profile_blend = profile_coordinate - first_column
+            station_blend = station_blend * station_blend * (
+                3.0 - 2.0 * station_blend
+            )
+            profile_blend = profile_blend * profile_blend * (
+                3.0 - 2.0 * profile_blend
+            )
+            lower = (
+                grid[first_row][first_column] * (1.0 - profile_blend)
+                + grid[first_row][second_column] * profile_blend
+            )
+            upper = (
+                grid[second_row][first_column] * (1.0 - profile_blend)
+                + grid[second_row][second_column] * profile_blend
+            )
+            return lower * (1.0 - station_blend) + upper * station_blend
+
+        return sample
+
+    corridor_shape_noise = (
+        make_distance_noise_field(
+            corridor_distortion_scale,
+            corridor_distortion_scale,
+        )
+        if corridor_distortion > 0.0
+        else None
+    )
 
     profile_normals = []
     for index in range(len(profile)):
@@ -326,31 +323,29 @@ def build_cave_mesh(
                         )
                         * floor_roughness
                         * min(half_width, tunnel_height)
-                        * 0.2
+                        * 0.06
                         * station.scale
                         * portal_blend
                         * floor_factor
                     )
                     scaled_z += floor_displacement
             else:
-                rock_noise = (
-                    rock_shape_at(
-                        station_distances[station_index],
-                        profile_distances[profile_index],
-                    )
-                    * 0.75
-                    + broad_noise(station_index, profile_index) * 0.2
-                    + medium_noise(station_index, profile_index) * 0.15
-                    + fine_noise(station_index, profile_index) * 0.08
+                surface_position = (
+                    station.x + lateral_x * scaled_x + up_x * scaled_z,
+                    station.y + lateral_y * scaled_x + up_y * scaled_z,
+                    station.z + up_z * scaled_z,
                 )
+                rock_noise = rock_field.sample(*surface_position)
                 displacement = (
                     rock_noise
                     * (0.45 + 0.55 * portal_blend)
                     * (0.65 if station_index in opening_noise_stations else 1.0)
                     * roughness
                     * (1.4 if profile_index in wall_profile_indices else 1.0)
-                    * min(half_width, tunnel_height)
-                    * 0.65
+                    * min(
+                        ROCK_FEATURE_SIZE * rock_scale * 0.5,
+                        min(half_width, tunnel_height) * 0.65,
+                    )
                     * station.scale
                 )
                 normal_x, normal_z = profile_normals[profile_index]
@@ -362,8 +357,8 @@ def build_cave_mesh(
                         0.0,
                         (
                             corridor_shape_noise(
-                                station_index,
-                                profile_index,
+                                station_distances[station_index],
+                                profile_distances[profile_index],
                             )
                             + 0.15
                         )
@@ -373,7 +368,7 @@ def build_cave_mesh(
                     bump_noise
                     * corridor_distortion
                     * min(half_width, tunnel_height)
-                    * 0.55
+                    * 1.3
                     * station.scale
                     * portal_blend
                 )
@@ -673,7 +668,7 @@ def build_cave_system_mesh(
     floor_roughness: float = 0.35,
     rock_scale: float = 1.0,
     corridor_distortion: float = 0.0,
-    corridor_distortion_scale: float = 1.0,
+    corridor_distortion_scale: float = 6.0,
 ) -> Tuple[List[Vector3], List[Face]]:
     vertices = []
     faces = []
@@ -967,7 +962,7 @@ def append_cave_entrance_extension(
     floor_roughness: float = 0.35,
     rock_scale: float = 1.0,
     corridor_distortion: float = 0.0,
-    corridor_distortion_scale: float = 1.0,
+    corridor_distortion_scale: float = 6.0,
 ) -> Tuple[Vector3, Vector3, float, Vector3]:
     direction_length = math.sqrt(
         sum(component * component for component in outward_direction)

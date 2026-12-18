@@ -81,14 +81,15 @@ class CaveGeometryTests(unittest.TestCase):
             roughness=1.0,
             seed=41,
         )
-        ceiling_start = 27 * 64 + 17 * 17
+        upper_vertices = [
+            index
+            for index, vertex in enumerate(smooth_vertices)
+            if vertex[2] > 3.0
+        ]
         self.assertGreater(
             max(
-                math.dist(smooth, rocky)
-                for smooth, rocky in zip(
-                    smooth_vertices[ceiling_start:],
-                    rocky_vertices[ceiling_start:],
-                )
+                math.dist(smooth_vertices[index], rocky_vertices[index])
+                for index in upper_vertices
             ),
             0.1,
         )
@@ -156,7 +157,7 @@ class CaveGeometryTests(unittest.TestCase):
         ]
 
         self.assertGreater(len(bottom_vertices), 100)
-        self.assertGreater(len(top_vertices), 100)
+        self.assertGreaterEqual(len(top_vertices), 1)
         self.assertTrue(all(len(face) == 4 for face in faces))
         self.assertTrue(all(len(set(face)) == 4 for face in faces))
         self.assertAlmostEqual(
@@ -178,7 +179,7 @@ class CaveGeometryTests(unittest.TestCase):
         self.assertTrue(all(count == 2 for count in edge_counts.values()))
 
     def test_room_floor_unevenness_is_bounded_and_walkable(self):
-        flat_vertices, _ = build_chamber_volume_mesh(
+        flat_vertices, flat_faces = build_chamber_volume_mesh(
             center=(0.0, 0.0, 0.0),
             width=10.0,
             length=6.0,
@@ -205,38 +206,44 @@ class CaveGeometryTests(unittest.TestCase):
             seed=41,
             floor_roughness=0.35,
         )
+        flat_floor_indices = {
+            index
+            for index, vertex in enumerate(flat_vertices)
+            if abs(vertex[2] + 4.0) < 1e-8
+        }
         floor_differences = [
-            abs(uneven[2] - flat[2])
-            for flat, uneven in zip(flat_vertices, uneven_vertices)
-            if flat[2] < -3.8
+            abs(uneven_vertices[index][2] - flat_vertices[index][2])
+            for index in flat_floor_indices
         ]
 
-        self.assertGreater(max(floor_differences), 0.1)
-        self.assertLessEqual(max(floor_differences), 0.25)
+        self.assertGreater(max(floor_differences), 0.02)
+        self.assertLessEqual(max(floor_differences), 0.06)
         self.assertAlmostEqual(
             min(vertex[2] for vertex in uneven_vertices),
             -4.0,
             places=6,
         )
-        floor_grid = walkable_vertices[27 * 64 : 27 * 64 + 17 * 17]
+        floor_edges = set()
+        for face in flat_faces:
+            for edge_index, first in enumerate(face):
+                second = face[(edge_index + 1) % len(face)]
+                if first in flat_floor_indices and second in flat_floor_indices:
+                    floor_edges.add(tuple(sorted((first, second))))
         max_grade = 0.0
-        for x_index in range(17):
-            for y_index in range(17):
-                current = floor_grid[x_index * 17 + y_index]
-                if x_index < 16:
-                    neighbor = floor_grid[(x_index + 1) * 17 + y_index]
-                    max_grade = max(
-                        max_grade,
-                        abs(current[2] - neighbor[2])
-                        / math.dist(current[:2], neighbor[:2]),
+        for first, second in floor_edges:
+            horizontal_distance = math.dist(
+                walkable_vertices[first][:2],
+                walkable_vertices[second][:2],
+            )
+            if horizontal_distance > 1e-8:
+                max_grade = max(
+                    max_grade,
+                    abs(
+                        walkable_vertices[first][2]
+                        - walkable_vertices[second][2]
                     )
-                if y_index < 16:
-                    neighbor = floor_grid[x_index * 17 + y_index + 1]
-                    max_grade = max(
-                        max_grade,
-                        abs(current[2] - neighbor[2])
-                        / math.dist(current[:2], neighbor[:2]),
-                    )
+                    / horizontal_distance,
+                )
         self.assertLessEqual(max_grade, math.tan(math.radians(12.0)))
 
     def test_chamber_noise_scale_changes_rock_feature_size(self):

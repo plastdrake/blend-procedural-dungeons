@@ -122,6 +122,18 @@ def _reopen_cave_entrances(cave_object, entrances, voxel_size):
     mesh.update()
 
 
+def _recalculate_face_normals(mesh):
+    bm = bmesh.new()
+    try:
+        bm.from_mesh(mesh)
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        bm.normal_update()
+        bm.to_mesh(mesh)
+    finally:
+        bm.free()
+    mesh.update()
+
+
 class CAVECRAFTER_OT_generate(bpy.types.Operator):
     bl_idname = "mesh.cavecrafter_generate"
     bl_label = "Generate Cave System"
@@ -266,17 +278,7 @@ class CAVECRAFTER_OT_generate(bpy.types.Operator):
         cave_object.select_set(True)
         context.view_layer.objects.active = cave_object
         try:
-            normal_mesh = bmesh.new()
-            try:
-                normal_mesh.from_mesh(mesh)
-                bmesh.ops.recalc_face_normals(
-                    normal_mesh,
-                    faces=normal_mesh.faces,
-                )
-                normal_mesh.to_mesh(mesh)
-            finally:
-                normal_mesh.free()
-            mesh.update()
+            _recalculate_face_normals(mesh)
             mesh.remesh_voxel_size = settings.merge_resolution
             result = bpy.ops.object.voxel_remesh()
             if "FINISHED" not in result:
@@ -286,6 +288,7 @@ class CAVECRAFTER_OT_generate(bpy.types.Operator):
                 entrances,
                 settings.merge_resolution,
             )
+            _recalculate_face_normals(mesh)
             for polygon in mesh.polygons:
                 polygon.use_smooth = True
         except (RuntimeError, ValueError) as error:

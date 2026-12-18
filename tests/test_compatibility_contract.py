@@ -182,6 +182,16 @@ class PublicCompatibilityTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Boulder size must be positive"):
             cave_geometry.build_boulder_mesh([path], 4.0, 3.0, 1, 0.0, 73)
 
+    def test_room_and_tunnel_generators_share_the_rock_noise_field(self):
+        import cave_meshes
+        import cave_noise
+        import cave_volumes
+
+        self.assertIs(cave_meshes.RockNoiseField, cave_noise.RockNoiseField)
+        self.assertIs(cave_volumes.RockNoiseField, cave_noise.RockNoiseField)
+        self.assertEqual(cave_meshes.ROCK_FEATURE_SIZE, cave_noise.ROCK_FEATURE_SIZE)
+        self.assertEqual(cave_volumes.ROCK_FEATURE_SIZE, cave_noise.ROCK_FEATURE_SIZE)
+
     def test_facade_supports_package_relative_route_module_import(self):
         package_name = "_cave_crafter_import_contract"
         package = types.ModuleType(package_name)
@@ -196,6 +206,9 @@ class PublicCompatibilityTests(unittest.TestCase):
             )
             packaged_meshes = importlib.import_module(
                 package_name + ".cave_meshes"
+            )
+            packaged_noise = importlib.import_module(
+                package_name + ".cave_noise"
             )
             packaged_volumes = importlib.import_module(
                 package_name + ".cave_volumes"
@@ -239,11 +252,20 @@ class PublicCompatibilityTests(unittest.TestCase):
                 packaged_paths.CavePath.__module__,
                 package_name + ".cave_geometry",
             )
+            self.assertIs(
+                packaged_meshes.RockNoiseField,
+                packaged_noise.RockNoiseField,
+            )
+            self.assertIs(
+                packaged_volumes.RockNoiseField,
+                packaged_noise.RockNoiseField,
+            )
         finally:
             for module_name in (
                 package_name + ".cave_geometry",
                 package_name + ".cave_paths",
                 package_name + ".cave_meshes",
+                package_name + ".cave_noise",
                 package_name + ".cave_volumes",
                 package_name,
             ):
@@ -306,7 +328,7 @@ class PublicCompatibilityTests(unittest.TestCase):
                 "floor_roughness": 0.35,
                 "rock_scale": 1.0,
                 "corridor_distortion": 0.0,
-                "corridor_distortion_scale": 1.0,
+                "corridor_distortion_scale": 6.0,
             },
             "build_cave_mesh": {
                 "arch_segments": 24,
@@ -316,13 +338,13 @@ class PublicCompatibilityTests(unittest.TestCase):
                 "floor_roughness": 0.35,
                 "rock_scale": 1.0,
                 "corridor_distortion": 0.0,
-                "corridor_distortion_scale": 1.0,
+                "corridor_distortion_scale": 6.0,
             },
             "build_cave_system_mesh": {
                 "floor_roughness": 0.35,
                 "rock_scale": 1.0,
                 "corridor_distortion": 0.0,
-                "corridor_distortion_scale": 1.0,
+                "corridor_distortion_scale": 6.0,
             },
             "build_chamber_volume_mesh": {
                 "rotation": (1.0, 0.0, 0.0, 0.0),
@@ -397,7 +419,7 @@ class PublicCompatibilityTests(unittest.TestCase):
         )
         self.assertEqual(
             _fingerprint([vertex_values, faces]),
-            "2d33036d986d26349bef473ecb0aa7f3d30548198a981cb21589984e36df7cef",
+            "100be373843cfe72a22f38275a8e6f6e55bdf321f42045d6ce1ff5a28cb5f0fb",
         )
 
     def test_validation_errors_keep_their_messages(self):
@@ -416,17 +438,16 @@ class PublicCompatibilityTests(unittest.TestCase):
 
         stations = cave_geometry.generate_stations(2, 4.0, 37, 0.0, 0, 2.0)
         invalid_meshes = (
-            ((stations, 0.0, 3.0, 0.4, 37), "Tunnel width and height must be positive."),
-            ((stations, 4.0, -1.0, 0.4, 37), "Tunnel width and height must be positive."),
-            (
-                (stations, 4.0, 3.0, 0.4, 37, 3),
-                "The cave arch needs at least four segments.",
-            ),
+            (0.0, 3.0, 24, "Tunnel width and height must be positive."),
+            (4.0, -1.0, 24, "Tunnel width and height must be positive."),
+            (4.0, 3.0, 3, "The cave arch needs at least four segments."),
         )
-        for args, message in invalid_meshes:
-            with self.subTest(args=args[1:]):
+        for width, height, arch_segments, message in invalid_meshes:
+            with self.subTest(width=width, height=height, arch_segments=arch_segments):
                 with self.assertRaises(ValueError) as raised:
-                    cave_geometry.build_cave_mesh(*args)
+                    cave_geometry.build_cave_mesh(
+                        stations, width, height, 0.4, 37, arch_segments
+                    )
                 self.assertEqual(str(raised.exception), message)
 
 

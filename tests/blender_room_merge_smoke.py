@@ -1,0 +1,88 @@
+"""Blender 5.2 room and tunnel merge checks for Cave Crafter."""
+
+import importlib
+import sys
+from pathlib import Path
+
+import bmesh
+import bpy
+
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(PROJECT_ROOT.parent))
+addon = importlib.import_module(PROJECT_ROOT.name)
+
+
+def require(condition, message):
+    if not condition:
+        raise AssertionError(message)
+
+
+bpy.ops.wm.read_factory_settings(use_empty=True)
+addon.register()
+try:
+    scene = bpy.context.scene
+    settings = scene.cavecrafter_settings
+    settings.generation_mode = "GUIDES"
+    settings.roughness = 0.5
+    settings.corridor_distortion = 0.53
+    settings.corridor_distortion_scale = 8.0
+    settings.merge_resolution = 0.25
+    settings.floor_roughness = 0.35
+
+    require(
+        bpy.ops.mesh.cavecrafter_add_guide(guide_kind="main") == {"FINISHED"},
+        "Main guide creation failed.",
+    )
+    require(
+        bpy.ops.mesh.cavecrafter_add_chamber_guide() == {"FINISHED"},
+        "Room volume creation failed.",
+    )
+    room = bpy.context.object
+    room.cavecrafter_width = 12.0
+    room.cavecrafter_length = 10.0
+    room.cavecrafter_height = 8.0
+
+    require(
+        bpy.ops.mesh.cavecrafter_generate() == {"FINISHED"},
+        "Guide-based room generation failed.",
+    )
+    cave = bpy.context.view_layer.objects.active
+    require(cave is not None and cave.name == "Cave System", "Cave mesh missing.")
+
+    bm = bmesh.new()
+    try:
+        bm.from_mesh(cave.data)
+        bm.normal_update()
+        interior_nonmanifold_edges = [
+            edge
+            for edge in bm.edges
+            if not edge.is_manifold and not edge.is_boundary
+        ]
+        inconsistent_edges = [
+            edge
+            for edge in bm.edges
+            if edge.is_manifold and not edge.is_contiguous
+        ]
+        require(
+            not interior_nonmanifold_edges,
+            "The merged room has non-manifold interior edges.",
+        )
+        require(
+            not inconsistent_edges,
+            "The merged room contains inconsistently wound faces.",
+        )
+        require(
+            any(edge.is_boundary for edge in bm.edges),
+            "The external cave entrance was not preserved.",
+        )
+        require(
+            all(face.calc_area() > 1e-8 for face in bm.faces),
+            "The merged room contains degenerate faces.",
+        )
+    finally:
+        bm.free()
+finally:
+    addon.unregister()
+
+print("ROOM_MERGE_SMOKE_PASS")

@@ -158,8 +158,8 @@ class CAVECRAFTER_PG_settings(bpy.types.PropertyGroup):
     rock_noise_scale: FloatProperty(
         name="Rock Noise Scale",
         description=(
-            "Relative size of tunnel rock features; larger values create "
-            "broader rocks"
+            "World-space rock feature scale shared by tunnel walls and room "
+            "walls; matching values create matching feature sizes"
         ),
         default=1.0,
         min=0.5,
@@ -178,12 +178,13 @@ class CAVECRAFTER_PG_settings(bpy.types.PropertyGroup):
     corridor_distortion_scale: FloatProperty(
         name="Distortion Scale",
         description=(
-            "Controls the size of broad corridor bulges independently of "
-            "their amount; larger values create wider features"
+            "Approximate world-space size of broad corridor bulges, "
+            "independent of their amount"
         ),
-        default=2.0,
-        min=0.5,
-        max=8.0,
+        default=6.0,
+        min=1.0,
+        max=20.0,
+        subtype="DISTANCE",
     )
     merge_resolution: FloatProperty(
         name="Merge Resolution",
@@ -198,7 +199,7 @@ class CAVECRAFTER_PG_settings(bpy.types.PropertyGroup):
     )
     floor_roughness: FloatProperty(
         name="Floor Unevenness",
-        description="Amount of subtle, walkable variation across the floor",
+        description="Amount of shallow, walkable variation across cave floors",
         default=0.35,
         min=0.0,
         max=1.0,
