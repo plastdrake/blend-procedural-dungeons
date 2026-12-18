@@ -1,6 +1,13 @@
 import math
 import unittest
 
+from cave_noise import (
+    MAX_ROCK_SHARPNESS,
+    MIN_ROCK_SHARPNESS,
+    ROCK_DISPLACEMENT_FRACTION,
+    ROCK_FEATURE_SIZE,
+    RockNoiseField,
+)
 from cave_geometry import (
     ARCH_SEGMENTS,
     FLOOR_SEGMENTS,
@@ -294,6 +301,54 @@ class CaveGeometryTests(unittest.TestCase):
         )
 
         self.assertLessEqual(maximum_edge_length, 0.9)
+        smooth_vertices, _ = build_chamber_volume_mesh(
+            center=(0.0, 0.0, 0.0),
+            width=32.0,
+            length=24.0,
+            height=16.0,
+            roughness=0.0,
+            seed=41,
+            noise_scale=1.0,
+            shape_distortion=0.0,
+            floor_roughness=0.0,
+        )
+        self.assertLessEqual(
+            max(
+                math.dist(smooth, rocky)
+                for smooth, rocky in zip(smooth_vertices, vertices)
+            ),
+            ROCK_FEATURE_SIZE * ROCK_DISPLACEMENT_FRACTION * 0.75 + 1e-6,
+        )
+
+    def test_rock_noise_sharpness_changes_profile_with_bounded_values(self):
+        soft_field = RockNoiseField(
+            scale=1.0,
+            seed=41,
+            sharpness=MIN_ROCK_SHARPNESS,
+        )
+        sharp_field = RockNoiseField(
+            scale=1.0,
+            seed=41,
+            sharpness=MAX_ROCK_SHARPNESS,
+        )
+        coordinates = [
+            (x * 0.25, y * 0.25, z * 0.25)
+            for x in range(-8, 9)
+            for y in range(-8, 9)
+            for z in range(-8, 9)
+        ]
+        soft_values = [soft_field.sample(*point) for point in coordinates]
+        sharp_values = [sharp_field.sample(*point) for point in coordinates]
+
+        self.assertTrue(all(-0.42 <= value <= 0.9 for value in soft_values))
+        self.assertTrue(all(-0.42 <= value <= 0.9 for value in sharp_values))
+        self.assertGreater(
+            max(
+                abs(soft - sharp)
+                for soft, sharp in zip(soft_values, sharp_values)
+            ),
+            0.05,
+        )
 
     def test_chamber_shape_distortion_changes_outline_not_bounds(self):
         regular_vertices, _ = build_chamber_volume_mesh(
@@ -405,6 +460,14 @@ class CaveGeometryTests(unittest.TestCase):
 
     def test_corridor_distortion_amount_can_exceed_one(self):
         stations = generate_stations(8, 5.0, 8, 0.0, 0, 2.0)
+        regular, _ = build_cave_mesh(
+            stations,
+            4.0,
+            3.0,
+            0.0,
+            8,
+            floor_roughness=0.0,
+        )
         amount_one, _ = build_cave_mesh(
             stations,
             4.0,
@@ -430,6 +493,13 @@ class CaveGeometryTests(unittest.TestCase):
                 for one, two in zip(amount_one, amount_two)
             ),
             0.5,
+        )
+        self.assertLessEqual(
+            max(
+                math.dist(base, distorted)
+                for base, distorted in zip(regular, amount_two)
+            ),
+            3.0 + 1e-6,
         )
 
     def test_corridor_distortion_scale_broadens_longitudinal_features(self):

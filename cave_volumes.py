@@ -6,11 +6,23 @@ from typing import List, Tuple
 
 if __package__:
     from .cave_domain import CavePath, Face, Vector3
-    from .cave_noise import ROCK_FEATURE_SIZE, RockNoiseField
+    from .cave_noise import (
+        MAX_ROCK_SHARPNESS,
+        MIN_ROCK_SHARPNESS,
+        ROCK_DISPLACEMENT_FRACTION,
+        ROCK_FEATURE_SIZE,
+        RockNoiseField,
+    )
     from .cave_paths import _unit_tangent
 else:
     from cave_domain import CavePath, Face, Vector3
-    from cave_noise import ROCK_FEATURE_SIZE, RockNoiseField
+    from cave_noise import (
+        MAX_ROCK_SHARPNESS,
+        MIN_ROCK_SHARPNESS,
+        ROCK_DISPLACEMENT_FRACTION,
+        ROCK_FEATURE_SIZE,
+        RockNoiseField,
+    )
     from cave_paths import _unit_tangent
 
 
@@ -25,11 +37,14 @@ def build_chamber_volume_mesh(
     noise_scale: float = 1.0,
     shape_distortion: float = 0.0,
     floor_roughness: float = 0.35,
+    rock_sharpness: float = 1.0,
 ) -> Tuple[List[Vector3], List[Face]]:
     if width <= 0.0 or length <= 0.0 or height <= 0.0:
         raise ValueError("Chamber width, length, and height must be positive.")
     if noise_scale <= 0.0:
         raise ValueError("Room noise scale must be positive.")
+    if not MIN_ROCK_SHARPNESS <= rock_sharpness <= MAX_ROCK_SHARPNESS:
+        raise ValueError("Rock sharpness must be between 0.5 and 2.0.")
     shape_distortion = max(0.0, min(shape_distortion, 1.0))
     floor_roughness = max(0.0, min(floor_roughness, 1.0))
     roughness = max(0.0, min(roughness, 1.0))
@@ -65,7 +80,7 @@ def build_chamber_volume_mesh(
     min_dimension = min(width, length, height)
     feature_size = ROCK_FEATURE_SIZE * noise_scale
     displacement_limit = min(
-        feature_size * 0.5,
+        feature_size * ROCK_DISPLACEMENT_FRACTION,
         min_dimension * 0.22,
     ) * roughness
     shape_displacement_limit = (
@@ -77,7 +92,7 @@ def build_chamber_volume_mesh(
     )
     shape_noise_scale = feature_size / 3.0
     shape_phase = random.Random(seed ^ 0x3C6EF372).uniform(0.0, math.tau)
-    rock_field = RockNoiseField(noise_scale, seed)
+    rock_field = RockNoiseField(noise_scale, seed, rock_sharpness)
 
     def shape_noise(x, y, z):
         scale = shape_noise_scale

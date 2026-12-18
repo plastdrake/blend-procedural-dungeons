@@ -33,6 +33,7 @@ try:
     settings.corridor_distortion_scale = 8.0
     settings.merge_resolution = 0.25
     settings.floor_roughness = 0.35
+    settings.rock_sharpness = 1.5
 
     require(
         bpy.ops.mesh.cavecrafter_add_guide(guide_kind="main") == {"FINISHED"},

@@ -53,6 +53,7 @@ try:
     settings.merge_resolution = 0.75
     settings.roughness = 0.23
     settings.rock_noise_scale = 1.4
+    settings.rock_sharpness = 1.6
     settings.corridor_distortion = 0.15
     settings.corridor_distortion_scale = 3.5
     settings.floor_roughness = 0.42
@@ -105,6 +106,7 @@ try:
         "merge_resolution": 0.75,
         "roughness": 0.23,
         "rock_noise_scale": 1.4,
+        "rock_sharpness": 1.6,
         "corridor_distortion": 0.15,
         "corridor_distortion_scale": 3.5,
         "floor_roughness": 0.42,

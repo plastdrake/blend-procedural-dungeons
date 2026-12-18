@@ -6,14 +6,22 @@ from typing import Dict, Tuple
 
 
 ROCK_FEATURE_SIZE = 2.5
+ROCK_DISPLACEMENT_FRACTION = 0.4
+MIN_ROCK_SHARPNESS = 0.5
+MAX_ROCK_SHARPNESS = 2.0
 
 
 class RockNoiseField:
-    def __init__(self, scale: float, seed: int):
+    def __init__(self, scale: float, seed: int, sharpness: float = 1.0):
         if scale <= 0.0:
             raise ValueError("Rock noise scale must be positive.")
+        if not MIN_ROCK_SHARPNESS <= sharpness <= MAX_ROCK_SHARPNESS:
+            raise ValueError(
+                "Rock sharpness must be between 0.5 and 2.0."
+            )
         self.cell_size = ROCK_FEATURE_SIZE * scale
         self.seed = seed
+        self.sharpness = sharpness
         self._centers: Dict[Tuple[int, int, int], Tuple[float, float, float]] = {}
 
     def _center(self, cell: Tuple[int, int, int]) -> Tuple[float, float, float]:
@@ -51,6 +59,13 @@ class RockNoiseField:
                         math.dist((x, y, z), center) / self.cell_size
                     )
         distances.sort()
-        core = max(0.0, 1.0 - distances[0] / 0.82) ** 1.35
-        seam = max(0.0, 1.0 - (distances[1] - distances[0]) / 0.22)
+        core = max(0.0, 1.0 - distances[0] / 0.82) ** (
+            1.35 * self.sharpness
+        )
+        seam = max(
+            0.0,
+            1.0 - (distances[1] - distances[0]) / 0.22,
+        )
+        seam = seam * seam * (3.0 - 2.0 * seam)
+        seam **= self.sharpness
         return 0.9 * core - 0.42 * seam

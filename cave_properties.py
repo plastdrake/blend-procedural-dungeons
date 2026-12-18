@@ -3,6 +3,8 @@
 import bpy
 from bpy.props import BoolProperty, EnumProperty, FloatProperty, IntProperty
 
+from .cave_noise import MAX_ROCK_SHARPNESS, MIN_ROCK_SHARPNESS
+
 
 class CAVECRAFTER_PG_settings(bpy.types.PropertyGroup):
     generation_mode: EnumProperty(
@@ -165,6 +167,16 @@ class CAVECRAFTER_PG_settings(bpy.types.PropertyGroup):
         min=0.5,
         max=3.0,
     )
+    rock_sharpness: FloatProperty(
+        name="Rockiness Sharpness",
+        description=(
+            "Lower values round the rock relief; higher values make peaks "
+            "and seams crisper"
+        ),
+        default=1.0,
+        min=MIN_ROCK_SHARPNESS,
+        max=MAX_ROCK_SHARPNESS,
+    )
     corridor_distortion: FloatProperty(
         name="Corridor Distortion",
         description=(
@@ -187,10 +199,10 @@ class CAVECRAFTER_PG_settings(bpy.types.PropertyGroup):
         subtype="DISTANCE",
     )
     merge_resolution: FloatProperty(
-        name="Merge Resolution",
+        name="Mesh Resolution",
         description=(
-            "Voxel size for joining cave passages and room volumes; "
-            "smaller values preserve more detail and create more polygons"
+            "Controls final mesh density during the cave merge; smaller "
+            "values create more polygons, larger values create fewer"
         ),
         default=0.25,
         min=0.1,

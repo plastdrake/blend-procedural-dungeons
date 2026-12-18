@@ -277,7 +277,7 @@ class PublicCompatibilityTests(unittest.TestCase):
                 "vertices", "faces", "start_position", "exterior_position",
                 "outward_direction", "tunnel_width", "tunnel_height", "roughness",
                 "seed", "floor_roughness", "rock_scale", "corridor_distortion",
-                "corridor_distortion_scale",
+                "corridor_distortion_scale", "rock_sharpness",
             ),
             "build_boulder_mesh": (
                 "paths", "tunnel_width", "tunnel_height", "boulder_count",
@@ -287,17 +287,17 @@ class PublicCompatibilityTests(unittest.TestCase):
                 "stations", "tunnel_width", "tunnel_height", "roughness", "seed",
                 "arch_segments", "openings", "closed", "portal_stations",
                 "floor_roughness", "rock_scale", "corridor_distortion",
-                "corridor_distortion_scale",
+                "corridor_distortion_scale", "rock_sharpness",
             ),
             "build_cave_system_mesh": (
                 "paths", "tunnel_width", "tunnel_height", "roughness", "seed",
                 "floor_roughness", "rock_scale", "corridor_distortion",
-                "corridor_distortion_scale",
+                "corridor_distortion_scale", "rock_sharpness",
             ),
             "build_chamber_volume_mesh": (
                 "center", "width", "length", "height", "rotation", "roughness",
                 "seed", "noise_scale", "shape_distortion",
-                "floor_roughness",
+                "floor_roughness", "rock_sharpness",
             ),
             "build_guided_cave_paths": (
                 "main_points", "secondary_guides", "chamber_guides", "tunnel_width",
@@ -329,6 +329,7 @@ class PublicCompatibilityTests(unittest.TestCase):
                 "rock_scale": 1.0,
                 "corridor_distortion": 0.0,
                 "corridor_distortion_scale": 6.0,
+                "rock_sharpness": 1.0,
             },
             "build_cave_mesh": {
                 "arch_segments": 24,
@@ -339,12 +340,14 @@ class PublicCompatibilityTests(unittest.TestCase):
                 "rock_scale": 1.0,
                 "corridor_distortion": 0.0,
                 "corridor_distortion_scale": 6.0,
+                "rock_sharpness": 1.0,
             },
             "build_cave_system_mesh": {
                 "floor_roughness": 0.35,
                 "rock_scale": 1.0,
                 "corridor_distortion": 0.0,
                 "corridor_distortion_scale": 6.0,
+                "rock_sharpness": 1.0,
             },
             "build_chamber_volume_mesh": {
                 "rotation": (1.0, 0.0, 0.0, 0.0),
@@ -353,6 +356,7 @@ class PublicCompatibilityTests(unittest.TestCase):
                 "noise_scale": 1.0,
                 "shape_distortion": 0.0,
                 "floor_roughness": 0.35,
+                "rock_sharpness": 1.0,
             },
             "build_guided_cave_paths": {"closed_main_loop": False},
             "cap_cave_entrances": {"tunnel_height": None},
@@ -419,7 +423,7 @@ class PublicCompatibilityTests(unittest.TestCase):
         )
         self.assertEqual(
             _fingerprint([vertex_values, faces]),
-            "100be373843cfe72a22f38275a8e6f6e55bdf321f42045d6ce1ff5a28cb5f0fb",
+            "d7bf8ba127c484433f61e7dd687e4ed72dd0d0e328e773b19ff0af7a06ec1170",
         )
 
     def test_validation_errors_keep_their_messages(self):

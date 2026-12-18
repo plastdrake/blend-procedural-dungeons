@@ -61,6 +61,9 @@ blender --command extension build
 - **Rock Noise Scale** sets the shared world-space size of rock features on
   tunnel and room walls. Matching values use the same noise field scale,
   regardless of room dimensions.
+- **Rockiness Sharpness** rounds or crisps the noise profile while keeping its
+  displacement bounded. Lower values create softer rock transitions; higher
+  values make peaks and seams more defined.
 - **Corridor Distortion** controls the amount of outward-only irregularity on
   passage walls and ceilings. **Distortion Scale** independently sets the
   approximate bulge size in world units; for example, 8 creates features about
@@ -72,9 +75,10 @@ blender --command extension build
 - **Layout Mode** switches between seeded procedural generation and guide-based
   authoring. Guide mode uses editable curves and dimensioned room volumes in
   the **Cave Guides** collection.
-- **Merge Resolution** sets the voxel size used to union passages and room
+- **Mesh Resolution** sets the voxel size used to union passages and room
   volumes and clean passage junctions. Smaller values preserve more surface
-  detail at the cost of higher polygon counts.
+  detail and create higher polygon counts; larger values create coarser,
+  lower-poly meshes.
 
 ## Guide-based authoring
 
@@ -103,7 +107,7 @@ blender --command extension build
    connected automatically; chamber volumes can also join nearby passages,
    including parallel ones. Near-parallel overlaps outside junctions or
    volumes are rejected.
-7. Set passage dimensions, rock controls, and the merge resolution, then
+7. Set passage dimensions, rock controls, and the mesh resolution, then
    generate the cave. Open guide endpoints are preserved as cave entrances.
 
 Side passages and loops meet the main tunnel at wall portals. The generator
