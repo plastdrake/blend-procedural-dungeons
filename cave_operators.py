@@ -1,0 +1,312 @@
+"""Cave generation operator and Blender mesh integration."""
+
+import bmesh
+import bpy
+from mathutils import Vector
+
+from .cave_meshes import (
+    _boundary_loops,
+    build_cave_system_mesh,
+    cap_cave_entrances,
+)
+from .cave_guides import (
+    _filter_entrances_covered_by_rooms,
+    _read_cave_guides,
+)
+from .cave_paths import build_guided_cave_paths, generate_cave_paths
+from .cave_volumes import build_chamber_volume_mesh
+
+
+def _reopen_cave_entrances(cave_object, entrances, voxel_size):
+    mesh = cave_object.data
+    bm = bmesh.new()
+    bm.from_mesh(mesh)
+    bm.normal_update()
+    if not entrances:
+        if any(edge.is_boundary for edge in bm.edges):
+            bm.free()
+            raise ValueError("The merged cave contains an unexpected opening.")
+        bm.free()
+        return
+
+    tolerance = voxel_size * 0.4
+    removed_per_entrance = [0] * len(entrances)
+    faces_to_remove = set()
+    for face in bm.faces:
+        center = face.calc_center_median()
+        for index, (_, tangent, radius, cap_center) in enumerate(
+            entrances
+        ):
+            offset = center - Vector(cap_center)
+            plane_distance = offset.dot(Vector(tangent))
+            radial_distance = (
+                max(0.0, offset.length_squared - plane_distance * plane_distance)
+                ** 0.5
+            )
+            if (
+                abs(plane_distance) <= tolerance
+                and radial_distance <= radius + voxel_size * 1.5
+                and abs(face.normal.dot(Vector(tangent))) >= 0.65
+            ):
+                faces_to_remove.add(face)
+                removed_per_entrance[index] += 1
+                break
+
+    if any(count == 0 for count in removed_per_entrance):
+        bm.free()
+        raise ValueError(
+            "Could not reopen every cave entrance after merging. "
+            "Try a smaller merge resolution."
+        )
+
+    bmesh.ops.delete(bm, geom=list(faces_to_remove), context="FACES")
+    loose_vertices = [vertex for vertex in bm.verts if not vertex.link_faces]
+    if loose_vertices:
+        bmesh.ops.delete(bm, geom=loose_vertices, context="VERTS")
+
+    bm.verts.index_update()
+    bm.verts.ensure_lookup_table()
+    mesh_vertices = [tuple(vertex.co) for vertex in bm.verts]
+    mesh_faces = [
+        tuple(vertex.index for vertex in face.verts) for face in bm.faces
+    ]
+    opening_loops = _boundary_loops(mesh_faces)
+    loops_by_entrance = [[] for _ in entrances]
+    for loop in opening_loops:
+        center = sum(
+            (Vector(mesh_vertices[index]) for index in loop),
+            Vector((0.0, 0.0, 0.0)),
+        ) / len(loop)
+        candidates = [
+            (
+                (center - Vector(entrance[3])).length,
+                index,
+            )
+            for index, entrance in enumerate(entrances)
+            if (center - Vector(entrance[3])).length
+            <= entrance[2] + voxel_size * 3.0
+        ]
+        if not candidates:
+            bm.free()
+            raise ValueError(
+                "The merged cave has an open boundary away from an entrance."
+            )
+        _, entrance_index = min(candidates)
+        loops_by_entrance[entrance_index].append(loop)
+
+    bm.verts.ensure_lookup_table()
+    vertex_loops_by_entrance = [
+        [
+            [bm.verts[index] for index in loop]
+            for loop in loops
+        ]
+        for loops in loops_by_entrance
+    ]
+    for loops in vertex_loops_by_entrance:
+        if not loops:
+            bm.free()
+            raise ValueError("Could not reopen every cave entrance.")
+        for loop in sorted(loops, key=len, reverse=True)[1:]:
+            center = sum(
+                (vertex.co for vertex in loop),
+                Vector((0.0, 0.0, 0.0)),
+            ) / len(loop)
+            center_vertex = bm.verts.new(center)
+            for index, vertex in enumerate(loop):
+                next_vertex = loop[(index + 1) % len(loop)]
+                bm.faces.new((vertex, next_vertex, center_vertex))
+
+    bm.normal_update()
+    bm.to_mesh(mesh)
+    bm.free()
+    mesh.update()
+
+
+class CAVECRAFTER_OT_generate(bpy.types.Operator):
+    bl_idname = "mesh.cavecrafter_generate"
+    bl_label = "Generate Cave System"
+    bl_description = "Create a winding cave passage with wider chambers"
+    bl_options = {"REGISTER", "UNDO"}
+
+    def execute(self, context):
+        settings = context.scene.cavecrafter_settings
+        try:
+            if settings.generation_mode == "GUIDES":
+                (
+                    main_points,
+                    main_is_closed,
+                    secondary_guides,
+                    chamber_guides,
+                    room_guides,
+                ) = _read_cave_guides(context.scene)
+                paths = build_guided_cave_paths(
+                    main_points=main_points,
+                    secondary_guides=secondary_guides,
+                    chamber_guides=chamber_guides,
+                    tunnel_width=settings.tunnel_width,
+                    max_slope_degrees=settings.max_slope,
+                    closed_main_loop=(
+                        settings.closed_main_loop or main_is_closed
+                    ),
+                )
+                room_meshes = [
+                    build_chamber_volume_mesh(
+                        center=center,
+                        width=width,
+                        length=length,
+                        height=height,
+                        rotation=rotation,
+                        roughness=settings.roughness,
+                        seed=settings.seed + index * 1597,
+                        noise_scale=rock_noise_scale,
+                        shape_distortion=shape_distortion,
+                    )
+                    for index, (
+                        center,
+                        width,
+                        length,
+                        height,
+                        rotation,
+                        rock_noise_scale,
+                        shape_distortion,
+                    )
+                    in enumerate(room_guides)
+                ]
+            else:
+                paths = generate_cave_paths(
+                    segments=settings.segments,
+                    segment_length=settings.segment_length,
+                    seed=settings.seed,
+                    turn_angle_degrees=settings.turn_angle,
+                    chamber_count=settings.chamber_count,
+                    chamber_scale=settings.chamber_scale,
+                    chamber_length=settings.chamber_length,
+                    vertical_relief=settings.vertical_relief,
+                    max_slope_degrees=settings.max_slope,
+                    side_passage_count=settings.side_passage_count,
+                    branch_length=settings.branch_length,
+                    loop_count=settings.loop_count,
+                    tunnel_width=settings.tunnel_width,
+                    chamber_width_min=settings.chamber_width_min,
+                    chamber_width_max=settings.chamber_width_max,
+                    chamber_height_min=settings.chamber_height_min,
+                    chamber_height_max=settings.chamber_height_max,
+                    closed_main_loop=settings.closed_main_loop,
+                )
+                room_meshes = []
+            vertices, faces = build_cave_system_mesh(
+                paths=paths,
+                tunnel_width=settings.tunnel_width,
+                tunnel_height=settings.tunnel_height,
+                roughness=settings.roughness,
+                seed=settings.seed,
+                floor_roughness=settings.floor_roughness,
+                rock_scale=settings.rock_noise_scale,
+                corridor_distortion=settings.corridor_distortion,
+            )
+            entrances = cap_cave_entrances(
+                vertices,
+                faces,
+                paths,
+                settings.tunnel_width,
+                settings.tunnel_height,
+            )
+            if settings.generation_mode == "GUIDES":
+                entrances = _filter_entrances_covered_by_rooms(
+                    entrances,
+                    room_guides,
+                )
+                for room_vertices, room_faces in room_meshes:
+                    vertex_offset = len(vertices)
+                    vertices.extend(room_vertices)
+                    faces.extend(
+                        tuple(vertex + vertex_offset for vertex in face)
+                        for face in room_faces
+                    )
+        except ValueError as error:
+            self.report({"ERROR"}, str(error))
+            return {"CANCELLED"}
+
+        mesh = bpy.data.meshes.new("Cave System Mesh")
+        mesh.from_pydata(vertices, [], faces)
+        mesh.update()
+        for polygon in mesh.polygons:
+            polygon.use_smooth = True
+
+        material = bpy.data.materials.new("Cave Rock")
+        material.diffuse_color = (0.18, 0.16, 0.13, 1.0)
+        material.roughness = 0.92
+        if material.use_nodes:
+            shader = material.node_tree.nodes.get("Principled BSDF")
+            if shader:
+                shader.inputs["Base Color"].default_value = material.diffuse_color
+                shader.inputs["Roughness"].default_value = material.roughness
+        mesh.materials.append(material)
+
+        collection = bpy.data.collections.new("Cave System")
+        context.scene.collection.children.link(collection)
+        cave_object = bpy.data.objects.new("Cave System", mesh)
+        collection.objects.link(cave_object)
+        cave_object["cavecrafter_generated"] = True
+        branch_count = sum(path.kind == "branch" for path in paths)
+        loop_count = sum(path.kind == "loop" for path in paths)
+        cave_object["seed"] = settings.seed
+        cave_object["side_passage_count"] = branch_count
+        cave_object["loop_count"] = loop_count
+        cave_object["closed_main_loop"] = paths[0].closed
+
+        if context.mode != "OBJECT":
+            bpy.ops.object.mode_set(mode="OBJECT")
+        for selected_object in context.selected_objects:
+            selected_object.select_set(False)
+        cave_object.select_set(True)
+        context.view_layer.objects.active = cave_object
+        try:
+            normal_mesh = bmesh.new()
+            try:
+                normal_mesh.from_mesh(mesh)
+                bmesh.ops.recalc_face_normals(
+                    normal_mesh,
+                    faces=normal_mesh.faces,
+                )
+                normal_mesh.to_mesh(mesh)
+            finally:
+                normal_mesh.free()
+            mesh.update()
+            mesh.remesh_voxel_size = settings.merge_resolution
+            result = bpy.ops.object.voxel_remesh()
+            if "FINISHED" not in result:
+                raise RuntimeError("Blender cancelled voxel remeshing.")
+            _reopen_cave_entrances(
+                cave_object,
+                entrances,
+                settings.merge_resolution,
+            )
+            for polygon in mesh.polygons:
+                polygon.use_smooth = True
+        except (RuntimeError, ValueError) as error:
+            bpy.data.objects.remove(cave_object, do_unlink=True)
+            bpy.data.meshes.remove(mesh)
+            bpy.data.collections.remove(collection)
+            if material.users == 0:
+                bpy.data.materials.remove(material)
+            self.report({"ERROR"}, f"Cave merge failed: {error}")
+            return {"CANCELLED"}
+
+        for selected_object in context.selected_objects:
+            selected_object.select_set(False)
+        cave_object.select_set(True)
+        context.view_layer.objects.active = cave_object
+
+        if settings.generation_mode == "GUIDES":
+            message = (
+                f"Generated {branch_count} side passages and {loop_count} "
+                "loops from guides"
+            )
+        else:
+            message = (
+                f"Generated {branch_count}/{settings.side_passage_count} "
+                f"side passages, {loop_count}/{settings.loop_count} loops"
+            )
+        self.report({"INFO"}, message)
+        return {"FINISHED"}

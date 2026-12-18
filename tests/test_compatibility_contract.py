@@ -1,25 +1,29 @@
-"""Focused tests for Cave Crafter's public and Blender compatibility surface.
+"""Headless compatibility checks for Cave Crafter's current geometry API.
 
-Run the pure-Python contract checks with:
+Run from the repository root with:
     python -m unittest discover -s tests -v
 
-The Blender integration checks in this module are enabled when run by
-Blender's bundled Python, for example:
-    blender --background --python tests/test_compatibility_contract.py
+Blender registration, UI, datablock, and saved-file checks belong to the
+Blender 5.2 validation harness; this module intentionally has no prototype-era
+Blender UI or generation assertions.
 """
 
 import hashlib
 import importlib
 import inspect
 import json
-import os
 import sys
-import tempfile
+import types
 import unittest
 from pathlib import Path
-from typing import List, Tuple
 
-from cave_geometry import Station, build_cave_mesh, generate_stations
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+for import_path in (str(PROJECT_ROOT), str(PROJECT_ROOT.parent)):
+    if import_path not in sys.path:
+        sys.path.insert(0, import_path)
+
+import cave_geometry
 
 
 def _fingerprint(value):
@@ -28,92 +32,364 @@ def _fingerprint(value):
 
 
 def _fixed_case():
-    stations = generate_stations(8, 4.0, 37, 30.0, 2, 2.0)
-    vertices, faces = build_cave_mesh(stations, 4.0, 3.0, 0.4, 37)
+    stations = cave_geometry.generate_stations(8, 4.0, 37, 30.0, 2, 2.0)
+    vertices, faces = cave_geometry.build_cave_mesh(
+        stations, 4.0, 3.0, 0.4, 37
+    )
     return stations, vertices, faces
 
 
 class PublicCompatibilityTests(unittest.TestCase):
-    def test_public_imports_and_signatures(self):
-        self.assertEqual(Station._fields, ("x", "y", "scale"))
+    def test_public_symbols_and_domain_fields(self):
+        public_names = (
+            "ARCH_SEGMENTS",
+            "CavePath",
+            "Face",
+            "FLOOR_SEGMENTS",
+            "PORTAL_HEIGHT_SCALE",
+            "SAMPLES_PER_SEGMENT",
+            "Station",
+            "Vector3",
+            "WALL_SEGMENTS",
+            "append_cave_entrance_extension",
+            "build_boulder_mesh",
+            "build_cave_mesh",
+            "build_cave_system_mesh",
+            "build_chamber_volume_mesh",
+            "build_guided_cave_paths",
+            "cap_cave_entrances",
+            "generate_cave_paths",
+            "generate_stations",
+        )
+        for name in public_names:
+            with self.subTest(name=name):
+                self.assertTrue(hasattr(cave_geometry, name))
 
-        station_signature = inspect.signature(generate_stations)
         self.assertEqual(
-            tuple(station_signature.parameters),
-            (
-                "segments",
-                "segment_length",
-                "seed",
-                "turn_angle_degrees",
-                "chamber_count",
-                "chamber_scale",
-                "samples_per_segment",
-            ),
+            cave_geometry.Station._fields,
+            ("x", "y", "z", "scale", "height_scale"),
         )
         self.assertEqual(
-            station_signature.parameters["samples_per_segment"].default, 8
+            cave_geometry.Station._field_defaults,
+            {"height_scale": 1.0},
         )
         self.assertEqual(
-            generate_stations.__annotations__,
+            cave_geometry.CavePath._fields,
+            ("stations", "openings", "kind", "closed", "attachments", "connections"),
+        )
+        self.assertEqual(
+            cave_geometry.CavePath._field_defaults,
             {
-                "segments": int,
-                "segment_length": float,
-                "seed": int,
-                "turn_angle_degrees": float,
-                "chamber_count": int,
-                "chamber_scale": float,
-                "samples_per_segment": int,
-                "return": List[Station],
+                "kind": "branch",
+                "closed": False,
+                "attachments": (),
+                "connections": (),
             },
         )
 
-        mesh_signature = inspect.signature(build_cave_mesh)
-        self.assertEqual(
-            tuple(mesh_signature.parameters),
-            (
-                "stations",
-                "tunnel_width",
-                "tunnel_height",
-                "roughness",
-                "seed",
-                "arch_segments",
-            ),
-        )
-        self.assertEqual(mesh_signature.parameters["arch_segments"].default, 16)
-        self.assertEqual(
-            build_cave_mesh.__annotations__,
-            {
-                "stations": List[Station],
-                "tunnel_width": float,
-                "tunnel_height": float,
-                "roughness": float,
-                "seed": int,
-                "arch_segments": int,
-                "return": Tuple[
-                    List[Tuple[float, float, float]],
-                    List[Tuple[int, int, int, int]],
-                ],
-            },
-        )
+    def test_legacy_route_helper_remains_available_from_facade(self):
+        import cave_paths
 
-    def test_fixed_seed_baseline_counts_and_fingerprints(self):
+        self.assertIs(cave_geometry._catmull_rom, cave_paths._catmull_rom)
+
+    def test_route_api_is_available_from_focused_module_and_facade(self):
+        import cave_domain
+        import cave_paths
+
+        for name in (
+            "Station",
+            "CavePath",
+            "generate_stations",
+            "generate_cave_paths",
+            "build_guided_cave_paths",
+        ):
+            with self.subTest(name=name):
+                self.assertIs(
+                    getattr(cave_geometry, name),
+                    getattr(cave_paths, name),
+                )
+        for name in ("Station", "CavePath"):
+            with self.subTest(domain_type=name):
+                self.assertIs(
+                    getattr(cave_geometry, name),
+                    getattr(cave_domain, name),
+                )
+        self.assertEqual(cave_paths.Station.__module__, "cave_geometry")
+        self.assertEqual(cave_paths.CavePath.__module__, "cave_geometry")
+
+    def test_tunnel_and_system_mesh_api_is_available_from_focused_module(self):
+        import cave_meshes
+
+        for name in (
+            "ARCH_SEGMENTS",
+            "FLOOR_SEGMENTS",
+            "PORTAL_HEIGHT_SCALE",
+            "WALL_SEGMENTS",
+            "append_cave_entrance_extension",
+            "build_cave_mesh",
+            "build_cave_system_mesh",
+            "cap_cave_entrances",
+        ):
+            with self.subTest(name=name):
+                self.assertIs(
+                    getattr(cave_geometry, name),
+                    getattr(cave_meshes, name),
+                )
+
+    def test_chamber_and_boulder_apis_are_available_from_focused_module(self):
+        import cave_volumes
+
+        for name in (
+            "_icosphere",
+            "build_boulder_mesh",
+            "build_chamber_volume_mesh",
+        ):
+            with self.subTest(name=name):
+                self.assertIs(
+                    getattr(cave_geometry, name),
+                    getattr(cave_volumes, name),
+                )
+
+        unit_vertices, unit_faces = cave_volumes._icosphere()
+        self.assertEqual((len(unit_vertices), len(unit_faces)), (42, 80))
+
+        stations = [
+            cave_geometry.Station(float(index), 0.0, 0.0, 1.0)
+            for index in range(3)
+        ]
+        path = cave_geometry.CavePath(stations=stations, openings=[])
+        args = ([path], 4.0, 3.0, 2, 0.6, 73)
+        vertices, faces = cave_geometry.build_boulder_mesh(*args)
+        self.assertEqual(
+            (len(vertices), len(faces)),
+            (2 * len(unit_vertices), 2 * len(unit_faces)),
+        )
+        self.assertEqual(
+            (vertices, faces),
+            cave_volumes.build_boulder_mesh(*args),
+        )
+        self.assertTrue(
+            all(
+                0 <= vertex_index < len(vertices)
+                for face in faces
+                for vertex_index in face
+            )
+        )
+        self.assertEqual(
+            cave_geometry.build_boulder_mesh([path], 4.0, 3.0, 0, 0.0, 73),
+            ([], []),
+        )
+        with self.assertRaisesRegex(ValueError, "Boulder size must be positive"):
+            cave_geometry.build_boulder_mesh([path], 4.0, 3.0, 1, 0.0, 73)
+
+    def test_facade_supports_package_relative_route_module_import(self):
+        package_name = "_cave_crafter_import_contract"
+        package = types.ModuleType(package_name)
+        package.__path__ = [str(PROJECT_ROOT)]
+        sys.modules[package_name] = package
+        try:
+            packaged_geometry = importlib.import_module(
+                package_name + ".cave_geometry"
+            )
+            packaged_paths = importlib.import_module(
+                package_name + ".cave_paths"
+            )
+            packaged_meshes = importlib.import_module(
+                package_name + ".cave_meshes"
+            )
+            packaged_volumes = importlib.import_module(
+                package_name + ".cave_volumes"
+            )
+            self.assertIs(packaged_geometry.Station, packaged_paths.Station)
+            self.assertIs(
+                packaged_geometry.build_guided_cave_paths,
+                packaged_paths.build_guided_cave_paths,
+            )
+            for name in (
+                "ARCH_SEGMENTS",
+                "FLOOR_SEGMENTS",
+                "PORTAL_HEIGHT_SCALE",
+                "WALL_SEGMENTS",
+                "Face",
+                "append_cave_entrance_extension",
+                "build_cave_mesh",
+                "build_cave_system_mesh",
+                "cap_cave_entrances",
+            ):
+                with self.subTest(name=name):
+                    self.assertIs(
+                        getattr(packaged_geometry, name),
+                        getattr(packaged_meshes, name),
+                    )
+            for name in (
+                "_icosphere",
+                "build_boulder_mesh",
+                "build_chamber_volume_mesh",
+            ):
+                with self.subTest(name=name):
+                    self.assertIs(
+                        getattr(packaged_geometry, name),
+                        getattr(packaged_volumes, name),
+                    )
+            self.assertEqual(
+                packaged_paths.Station.__module__,
+                package_name + ".cave_geometry",
+            )
+            self.assertEqual(
+                packaged_paths.CavePath.__module__,
+                package_name + ".cave_geometry",
+            )
+        finally:
+            for module_name in (
+                package_name + ".cave_geometry",
+                package_name + ".cave_paths",
+                package_name + ".cave_meshes",
+                package_name + ".cave_volumes",
+                package_name,
+            ):
+                sys.modules.pop(module_name, None)
+
+    def test_public_function_parameter_names_and_defaults(self):
+        expected_parameters = {
+            "append_cave_entrance_extension": (
+                "vertices", "faces", "start_position", "exterior_position",
+                "outward_direction", "tunnel_width", "tunnel_height", "roughness",
+                "seed", "floor_roughness", "rock_scale", "corridor_distortion",
+            ),
+            "build_boulder_mesh": (
+                "paths", "tunnel_width", "tunnel_height", "boulder_count",
+                "boulder_size", "seed",
+            ),
+            "build_cave_mesh": (
+                "stations", "tunnel_width", "tunnel_height", "roughness", "seed",
+                "arch_segments", "openings", "closed", "portal_stations",
+                "floor_roughness", "rock_scale", "corridor_distortion",
+            ),
+            "build_cave_system_mesh": (
+                "paths", "tunnel_width", "tunnel_height", "roughness", "seed",
+                "floor_roughness", "rock_scale", "corridor_distortion",
+            ),
+            "build_chamber_volume_mesh": (
+                "center", "width", "length", "height", "rotation", "roughness",
+                "seed", "noise_scale", "shape_distortion",
+            ),
+            "build_guided_cave_paths": (
+                "main_points", "secondary_guides", "chamber_guides", "tunnel_width",
+                "max_slope_degrees", "closed_main_loop",
+            ),
+            "cap_cave_entrances": (
+                "vertices", "faces", "paths", "tunnel_width", "tunnel_height",
+            ),
+            "generate_cave_paths": (
+                "segments", "segment_length", "seed", "turn_angle_degrees",
+                "chamber_count", "chamber_scale", "chamber_length",
+                "vertical_relief", "max_slope_degrees", "side_passage_count",
+                "branch_length", "loop_count", "tunnel_width", "chamber_width_min",
+                "chamber_width_max", "chamber_height_min", "chamber_height_max",
+                "closed_main_loop",
+            ),
+            "generate_stations": (
+                "segments", "segment_length", "seed", "turn_angle_degrees",
+                "chamber_count", "chamber_scale", "samples_per_segment",
+                "chamber_length", "vertical_relief", "max_slope_degrees", "start",
+                "initial_heading", "start_scale", "chamber_width_min",
+                "chamber_width_max", "chamber_height_min", "chamber_height_max",
+                "closed_loop", "first_segment_turn_degrees", "start_height_scale",
+            ),
+        }
+        expected_defaults = {
+            "append_cave_entrance_extension": {
+                "floor_roughness": 0.35,
+                "rock_scale": 1.0,
+                "corridor_distortion": 0.0,
+            },
+            "build_cave_mesh": {
+                "arch_segments": 24,
+                "openings": None,
+                "closed": False,
+                "portal_stations": None,
+                "floor_roughness": 0.35,
+                "rock_scale": 1.0,
+                "corridor_distortion": 0.0,
+            },
+            "build_cave_system_mesh": {
+                "floor_roughness": 0.35,
+                "rock_scale": 1.0,
+                "corridor_distortion": 0.0,
+            },
+            "build_chamber_volume_mesh": {
+                "rotation": (1.0, 0.0, 0.0, 0.0),
+                "roughness": 0.0,
+                "seed": 0,
+                "noise_scale": 1.0,
+                "shape_distortion": 0.0,
+            },
+            "build_guided_cave_paths": {"closed_main_loop": False},
+            "cap_cave_entrances": {"tunnel_height": None},
+            "generate_cave_paths": {
+                "chamber_width_min": None,
+                "chamber_width_max": None,
+                "chamber_height_min": None,
+                "chamber_height_max": None,
+                "closed_main_loop": False,
+            },
+            "generate_stations": {
+                "samples_per_segment": 12,
+                "chamber_length": 1.5,
+                "vertical_relief": 0.0,
+                "max_slope_degrees": 12.0,
+                "start": (0.0, 0.0, 0.0),
+                "initial_heading": 0.0,
+                "start_scale": 1.0,
+                "chamber_width_min": None,
+                "chamber_width_max": None,
+                "chamber_height_min": None,
+                "chamber_height_max": None,
+                "closed_loop": False,
+                "first_segment_turn_degrees": None,
+                "start_height_scale": 1.0,
+            },
+        }
+
+        for name, parameter_names in expected_parameters.items():
+            with self.subTest(function=name):
+                parameters = inspect.signature(
+                    getattr(cave_geometry, name)
+                ).parameters
+                self.assertEqual(tuple(parameters), parameter_names)
+                for parameter_name, expected in expected_defaults.get(
+                    name, {}
+                ).items():
+                    self.assertEqual(parameters[parameter_name].default, expected)
+
+    def test_fixed_seed_restored_baseline_counts_and_fingerprints(self):
         stations, vertices, faces = _fixed_case()
 
-        self.assertEqual((len(stations), len(vertices), len(faces)), (65, 1235, 1216))
+        self.assertEqual(
+            (len(stations), len(vertices), len(faces)),
+            (97, 4656, 4608),
+        )
         station_values = [
-            [round(station.x, 12), round(station.y, 12), round(station.scale, 12)]
+            [
+                round(station.x, 12),
+                round(station.y, 12),
+                round(station.z, 12),
+                round(station.scale, 12),
+                round(station.height_scale, 12),
+            ]
             for station in stations
         ]
         vertex_values = [
-            [round(coordinate, 12) for coordinate in vertex] for vertex in vertices
+            [round(coordinate, 12) for coordinate in vertex]
+            for vertex in vertices
         ]
         self.assertEqual(
             _fingerprint(station_values),
-            "072f6f2fcd4a7b2ce031635b10710c2fddb3a2b835d41bcbe29011f2d8c6a483",
+            "f0585140efbad67bc828e87135305250c0105120d7362140b44aa241eeeffba2",
         )
         self.assertEqual(
             _fingerprint([vertex_values, faces]),
-            "f3fe44c1db78979d919d15686fe4dc9d3fb4a7ebf081c537e82d248c535da8a1",
+            "2d33036d986d26349bef473ecb0aa7f3d30548198a981cb21589984e36df7cef",
         )
 
     def test_validation_errors_keep_their_messages(self):
@@ -124,328 +400,26 @@ class PublicCompatibilityTests(unittest.TestCase):
         for args in invalid_routes:
             with self.subTest(args=args):
                 with self.assertRaises(ValueError) as raised:
-                    generate_stations(*args)
+                    cave_geometry.generate_stations(*args)
                 self.assertEqual(
                     str(raised.exception),
                     "The route must contain at least one segment and sample.",
                 )
 
-        stations = generate_stations(2, 4.0, 37, 0.0, 0, 2.0)
+        stations = cave_geometry.generate_stations(2, 4.0, 37, 0.0, 0, 2.0)
         invalid_meshes = (
             ((stations, 0.0, 3.0, 0.4, 37), "Tunnel width and height must be positive."),
             ((stations, 4.0, -1.0, 0.4, 37), "Tunnel width and height must be positive."),
-            ((stations, 4.0, 3.0, 0.4, 37, 3), "The cave arch needs at least four segments."),
+            (
+                (stations, 4.0, 3.0, 0.4, 37, 3),
+                "The cave arch needs at least four segments.",
+            ),
         )
         for args, message in invalid_meshes:
             with self.subTest(args=args[1:]):
                 with self.assertRaises(ValueError) as raised:
-                    build_cave_mesh(*args)
+                    cave_geometry.build_cave_mesh(*args)
                 self.assertEqual(str(raised.exception), message)
-
-
-try:
-    import bpy
-except ImportError:
-    bpy = None
-
-
-@unittest.skipIf(bpy is None, "Blender integration checks require bpy")
-class BlenderCompatibilityTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        project_root = Path(__file__).resolve().parents[1]
-        cls.project_parent = str(project_root.parent)
-        cls.added_project_parent = cls.project_parent not in sys.path
-        if cls.added_project_parent:
-            sys.path.insert(0, cls.project_parent)
-        cls.addon = importlib.import_module(project_root.name)
-        cls.addon.register()
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.addon.unregister()
-        if cls.added_project_parent:
-            sys.path.remove(cls.project_parent)
-
-    def setUp(self):
-        for obj in list(bpy.data.objects):
-            if obj.get("cavecrafter_generated", False):
-                bpy.data.objects.remove(obj, do_unlink=True)
-        for collection in list(bpy.data.collections):
-            if collection.name.startswith("Cave System"):
-                bpy.data.collections.remove(collection, do_unlink=True)
-        for mesh in list(bpy.data.meshes):
-            if mesh.name.startswith("Cave System Mesh") and mesh.users == 0:
-                bpy.data.meshes.remove(mesh)
-        for material in list(bpy.data.materials):
-            if material.name.startswith("Cave Rock") and material.users == 0:
-                bpy.data.materials.remove(material)
-
-    def _assert_property(
-        self,
-        identifier,
-        label,
-        description,
-        default,
-        minimum,
-        maximum,
-        subtype="NONE",
-    ):
-        prop = self.addon.CAVECRAFTER_PG_settings.bl_rna.properties[identifier]
-        self.assertEqual(prop.name, label)
-        self.assertEqual(prop.description, description)
-        self.assertEqual(prop.type, "INT" if isinstance(default, int) else "FLOAT")
-        if isinstance(default, float):
-            self.assertAlmostEqual(prop.default, default)
-            self.assertAlmostEqual(prop.hard_min, minimum)
-        else:
-            self.assertEqual(prop.default, default)
-            self.assertEqual(prop.hard_min, minimum)
-        if maximum is not None:
-            if isinstance(maximum, float):
-                self.assertAlmostEqual(prop.hard_max, maximum)
-            else:
-                self.assertEqual(prop.hard_max, maximum)
-        self.assertEqual(prop.subtype, subtype)
-
-    def test_registration_properties_panel_and_draw_order(self):
-        self.assertTrue(hasattr(bpy.types.Scene, "cavecrafter_settings"))
-        self.assertIs(self.addon.generate_stations, generate_stations)
-        self.assertIs(self.addon.build_cave_mesh, build_cave_mesh)
-        self._assert_property(
-            "seed", "Seed", "Repeatable random seed for the cave layout", 1, 0, None
-        )
-        self._assert_property(
-            "segments", "Segments", "Number of route sections", 12, 3, 64
-        )
-        self._assert_property(
-            "segment_length",
-            "Segment Length",
-            "Average distance between route points",
-            5.0,
-            1.0,
-            20.0,
-            "DISTANCE",
-        )
-        self._assert_property(
-            "turn_angle",
-            "Turn Angle",
-            "Maximum random turn between route sections",
-            35.0,
-            0.0,
-            90.0,
-        )
-        self._assert_property(
-            "tunnel_width",
-            "Tunnel Width",
-            "Walkable passage width",
-            4.0,
-            1.5,
-            12.0,
-            "DISTANCE",
-        )
-        self._assert_property(
-            "tunnel_height",
-            "Tunnel Height",
-            "Height from the floor to the cave ceiling",
-            3.0,
-            1.5,
-            10.0,
-            "DISTANCE",
-        )
-        self._assert_property(
-            "chamber_count",
-            "Chambers",
-            "Number of widened sections along the route",
-            3,
-            0,
-            20,
-        )
-        self._assert_property(
-            "chamber_scale",
-            "Chamber Scale",
-            "Width and height multiplier for chamber sections",
-            2.2,
-            1.2,
-            4.0,
-        )
-        self._assert_property(
-            "roughness",
-            "Rockiness",
-            "Amount of rocky variation in the walls and ceiling",
-            0.45,
-            0.0,
-            1.0,
-        )
-
-        operator = self.addon.CAVECRAFTER_OT_generate
-        self.assertEqual(operator.bl_idname, "mesh.cavecrafter_generate")
-        self.assertEqual(operator.bl_label, "Generate Cave System")
-        self.assertEqual(
-            operator.bl_description,
-            "Create a winding cave passage with wider chambers",
-        )
-        self.assertEqual(set(operator.bl_options), {"REGISTER", "UNDO"})
-
-        panel = self.addon.CAVECRAFTER_PT_panel
-        self.assertEqual(panel.bl_idname, "CAVECRAFTER_PT_panel")
-        self.assertEqual(panel.bl_label, "Cave Crafter")
-        self.assertEqual(panel.bl_space_type, "VIEW_3D")
-        self.assertEqual(panel.bl_region_type, "UI")
-        self.assertEqual(panel.bl_category, "Cave Crafter")
-
-        calls = []
-
-        class FakeLayout:
-            def prop(self, settings, identifier):
-                calls.append(("prop", identifier))
-
-            def separator(self):
-                calls.append(("separator",))
-
-            def label(self, text):
-                calls.append(("label", text))
-
-            def operator(self, identifier, icon=None):
-                calls.append(("operator", identifier, icon))
-
-        class FakePanel:
-            layout = FakeLayout()
-
-        panel.draw(FakePanel(), type("Context", (), {"scene": bpy.context.scene})())
-        self.assertEqual(
-            calls,
-            [
-                ("prop", "seed"),
-                ("separator",),
-                ("label", "Passage"),
-                ("prop", "segments"),
-                ("prop", "segment_length"),
-                ("prop", "turn_angle"),
-                ("prop", "tunnel_width"),
-                ("prop", "tunnel_height"),
-                ("separator",),
-                ("label", "Chambers and Rock"),
-                ("prop", "chamber_count"),
-                ("prop", "chamber_scale"),
-                ("prop", "roughness"),
-                ("separator",),
-                ("operator", "mesh.cavecrafter_generate", "MESH_CUBE"),
-            ],
-        )
-
-    def test_generation_side_effects_and_operator_result(self):
-        scene = bpy.context.scene
-        settings = scene.cavecrafter_settings
-        settings.seed = 23
-        settings.segments = 4
-        settings.segment_length = 4.5
-        settings.turn_angle = 20.0
-        settings.chamber_count = 1
-        settings.chamber_scale = 2.0
-        settings.tunnel_width = 4.0
-        settings.tunnel_height = 3.0
-        settings.roughness = 0.4
-
-        previous = bpy.data.objects.new("Previously Selected", None)
-        scene.collection.objects.link(previous)
-        previous.select_set(True)
-        bpy.context.view_layer.objects.active = previous
-
-        result = bpy.ops.mesh.cavecrafter_generate()
-        self.assertEqual(result, {"FINISHED"})
-
-        cave = bpy.data.objects.get("Cave System")
-        collection = bpy.data.collections.get("Cave System")
-        self.assertIsNotNone(cave)
-        self.assertIsNotNone(collection)
-        self.assertEqual(cave.type, "MESH")
-        self.assertEqual(cave.data.name, "Cave System Mesh")
-        self.assertIn(cave, collection.objects[:])
-        self.assertIn(collection, scene.collection.children[:])
-        self.assertTrue(cave["cavecrafter_generated"])
-        self.assertEqual(cave["seed"], 23)
-        self.assertFalse(previous.select_get())
-        self.assertTrue(cave.select_get())
-        self.assertEqual(bpy.context.view_layer.objects.active, cave)
-        self.assertTrue(all(polygon.use_smooth for polygon in cave.data.polygons))
-
-        material = bpy.data.materials.get("Cave Rock")
-        self.assertIsNotNone(material)
-        for actual, expected in zip(material.diffuse_color, (0.18, 0.16, 0.13, 1.0)):
-            self.assertAlmostEqual(actual, expected)
-        self.assertAlmostEqual(material.roughness, 0.92)
-        self.assertEqual(cave.data.materials[0], material)
-        shader = material.node_tree.nodes.get("Principled BSDF")
-        if shader:
-            self.assertEqual(
-                tuple(shader.inputs["Base Color"].default_value),
-                tuple(material.diffuse_color),
-            )
-            self.assertAlmostEqual(shader.inputs["Roughness"].default_value, 0.92)
-
-    def test_operator_execute_reports_compatibility_message(self):
-        class ReportCapture:
-            def __init__(self):
-                self.messages = []
-
-            def report(self, levels, message):
-                self.messages.append((set(levels), message))
-
-        operator = ReportCapture()
-        result = self.addon.CAVECRAFTER_OT_generate.execute(
-            operator, bpy.context
-        )
-
-        self.assertEqual(result, {"FINISHED"})
-        self.assertEqual(
-            operator.messages,
-            [({"INFO"}, "Cave system generated")],
-        )
-
-    def test_saved_blend_round_trip_preserves_settings_and_generated_data(self):
-        scene = bpy.context.scene
-        settings = scene.cavecrafter_settings
-        expected = {
-            "seed": 17,
-            "segments": 7,
-            "segment_length": 6.25,
-            "turn_angle": 42.0,
-            "tunnel_width": 5.5,
-            "tunnel_height": 4.5,
-            "chamber_count": 4,
-            "chamber_scale": 3.1,
-            "roughness": 0.73,
-        }
-        for name, value in expected.items():
-            setattr(settings, name, value)
-        self.assertEqual(bpy.ops.mesh.cavecrafter_generate(), {"FINISHED"})
-
-        with tempfile.TemporaryDirectory() as temp_dir:
-            blend_path = os.path.join(temp_dir, "compatibility-round-trip.blend")
-            self.assertEqual(
-                bpy.ops.wm.save_as_mainfile(filepath=blend_path), {"FINISHED"}
-            )
-            self.assertEqual(
-                bpy.ops.wm.open_mainfile(filepath=blend_path), {"FINISHED"}
-            )
-
-            loaded_settings = bpy.context.scene.cavecrafter_settings
-            for name, value in expected.items():
-                actual = getattr(loaded_settings, name)
-                if isinstance(value, float):
-                    self.assertAlmostEqual(actual, value)
-                else:
-                    self.assertEqual(actual, value)
-            self.assertTrue(hasattr(bpy.types.Scene, "cavecrafter_settings"))
-
-            cave = bpy.data.objects.get("Cave System")
-            self.assertIsNotNone(cave)
-            self.assertEqual(cave.data.name, "Cave System Mesh")
-            self.assertTrue(cave["cavecrafter_generated"])
-            self.assertEqual(cave["seed"], expected["seed"])
-            self.assertIn("Cave Rock", [material.name for material in cave.data.materials])
-            self.assertIsNotNone(bpy.data.collections.get("Cave System"))
 
 
 if __name__ == "__main__":

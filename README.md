@@ -1,12 +1,30 @@
 # Cave Crafter
 
 Cave Crafter is a Blender extension for generating walkable procedural cave
-systems. The first version creates a winding cave passage with a level floor,
-rocky walls and ceiling, and wider chamber sections.
+systems with winding passages, side branches, reconnecting loops, chambers,
+sloped routes, and organically shaped rocky walls and ceilings.
 
 ## Requirements
 
 - Blender 5.2 (the extension manifest supports Blender 4.2 and newer)
+
+## Architecture
+
+The add-on keeps cave data and mesh algorithms independent of Blender's API:
+
+- `cave_domain.py` defines shared route and mesh value types.
+- `cave_paths.py`, `cave_meshes.py`, and `cave_volumes.py` implement route,
+  tunnel/system, and room/boulder geometry.
+- `cave_guides.py`, `cave_operators.py`, `cave_properties.py`, and
+  `cave_panels.py` adapt Blender guides, generation, settings, and UI.
+- `cave_registration.py` is the add-on composition root. `__init__.py` remains
+  the Blender entry point, while `cave_geometry.py` re-exports the former
+  pure-geometry import surface for compatibility.
+
+Blender-dependent modules call inward to the pure geometry modules; those core
+modules do not import `bpy`. Run `python -m unittest discover -s tests` for the
+headless regression suite. Blender integration checks are in `tests/` and run
+with Blender 5.2 in background mode.
 
 ## Install in Blender
 
@@ -15,7 +33,8 @@ rocky walls and ceiling, and wider chamber sections.
    the top-right, and choose **Install from Disk**.
 3. Select the ZIP, install Cave Crafter, and enable it if prompted.
 4. In the 3D Viewport, open the **N-panel** and choose the **Cave Crafter** tab.
-5. Adjust the settings and click **Generate Cave System**.
+5. Choose **Procedural** or **Guide Based**, adjust the settings, and click
+   **Generate Cave System**.
 
 To build the ZIP from this directory, run:
 
@@ -28,12 +47,69 @@ blender --command extension build
 - **Seed** makes the layout repeatable.
 - **Segments** and **Segment Length** control the passage's route and length.
 - **Tunnel Width** and **Tunnel Height** set the passage dimensions.
-- **Chambers** and **Chamber Scale** widen selected sections of the route.
-- **Rockiness** controls the variation in the cave surface.
+- **Side Passages** and **Branch Length** add connected branches.
+- **Loops** add alternate routes that reconnect at two points along the main
+  passage. Loop locations depend on the layout seed and available space.
+- **Close Main Route** joins the main passage's ends into one continuous loop.
+- **Chambers**, their minimum/maximum width and height, and **Chamber Length**
+  control chamber sizes independently and blend them gradually into the route.
+- **Vertical Relief** lets the route rise and descend around its starting
+  elevation. **Maximum Slope** limits the grade to keep floors walkable.
+- **Rockiness** controls irregular stone lobes and recessed seams on the walls,
+  ceiling, passage joins, and room volumes. Set it to zero for smooth surfaces
+  or raise it for stronger relief.
+- **Rock Noise Scale** sets the size of tunnel rock features globally. Larger
+  values create broader, larger rocks; smaller values add finer detail. The
+  same scale value uses a consistent world-space feature size in rooms,
+  regardless of their dimensions.
+- **Corridor Distortion** adds adjustable broad, outward-only irregularity to
+  passage walls and ceilings. Set it to zero for a consistent corridor profile.
+- **Floor Unevenness** adds subtle, adjustable relief across the walking
+  surface, separately from the wall and ceiling rock detail.
 - **Turn Angle** controls how sharply the route can change direction.
+- **Layout Mode** switches between seeded procedural generation and guide-based
+  authoring. Guide mode uses editable curves and dimensioned room volumes in
+  the **Cave Guides** collection.
+- **Merge Resolution** sets the voxel size used to union passages and room
+  volumes and clean passage junctions. Smaller values preserve more surface
+  detail at the cost of higher polygon counts.
 
-The current MVP creates one continuous, open-ended passage. Branches, entrances,
-floor dressing, and richer rock materials are planned for later iterations.
+## Guide-based authoring
+
+1. Select **Guide Based**, then create a **Main Path** guide.
+2. Select the curve and use Tab/Edit Mode to move, add, or remove Bezier points.
+   The cave follows its world-space curve.
+3. Place the 3D cursor at a junction on the main path, then add a **Side
+   Passage**. Move its first curve point to the junction and shape the route.
+   The guide endpoint snaps to the nearest point on the main path.
+4. Add a **Loop** guide and place both endpoints near the main path to reconnect
+   two passages.
+5. Add **Chamber Volume** guides wherever you want rooms: at a path end, along
+   a path, or to either side. Set the selected volume's absolute **Width**,
+   **Length**, and **Height** in the Cave Crafter panel, and rotate it to change
+   its orientation. When a room intersects a passage or another room, the
+   shared interior is merged and internal walls are removed.
+   If a spline ends inside a room, that end is sealed by the room volume rather
+   than extended through to the room's far side. To continue through a room,
+   make the spline cross and exit the volume, or add another spline there.
+   Each room volume also has its own **Rock Noise Scale** and **Shape
+   Distortion** controls. The noise scale controls physical rock feature size
+   independently of room dimensions. Distortion rounds the room and adds broad
+   irregularity without changing its specified dimensions.
+6. Transverse crossings and near-contacts where tunnel envelopes overlap are
+   connected automatically; chamber volumes can also join nearby passages,
+   including parallel ones. Near-parallel overlaps outside junctions or
+   volumes are rejected.
+7. Set passage dimensions, rock controls, and the merge resolution, then
+   generate the cave. Open guide endpoints are preserved as cave entrances.
+
+Side passages and loops meet the main tunnel at wall portals. The generator
+places branch entrances on the tunnel wall and bridges the portal boundaries
+into the cave surface. A voxel union then cleans up those joins, removes
+zero-area faces, and reopens external entrances. Portal detection follows mesh
+topology, including small openings created by narrow tunnels. Nearby routes
+are rejected when they would intersect. The generation report shows how many
+requested connections were placed.
 
 ## License
 

@@ -1,6 +1,0 @@
-## [t1] Captured Cave Crafter compatibility contract
-- Codebase/domain discoveries: The direct `cave_geometry` module exposes `Station`, `generate_stations`, and `build_cave_mesh`; the Blender entry point also imports these via package-relative imports. UI/RNA settings and generated Blender datablock names/custom properties form saved-file contracts. Manifest minimum (4.2) and README requirement (5.2) disagree.
-- Wrong assumptions and corrections: No `context.md`, `decisions.md`, constitution, clarification, knowledge graph, fanout, or PM learning files were present; used the scenario plan/profile and current source as evidence. Blender was not available, so saved-file compatibility is a specified proof obligation, not a runtime-verified claim.
-- Debugging dead-ends and what actually worked: An exploratory PowerShell `python -c` command failed during PowerShell quote parsing; rerunning the introspection as a piped Python here-string worked. Baseline `unittest` suite passed.
-- Techniques/patterns worth reusing: Use a fixed seeded case with counts and canonical output fingerprints as a compact behavior guard; keep Blender registration, generated-data, and save/reopen assertions as separate focused tests.
-- Learnings consumed: [none]
