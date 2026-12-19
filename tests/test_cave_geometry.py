@@ -734,6 +734,16 @@ class CaveGeometryTests(unittest.TestCase):
             floor_roughness=0.0,
             corridor_distortion=5.0,
         )
+        amount_five_long_scale, _ = build_cave_mesh(
+            stations,
+            4.0,
+            3.0,
+            0.0,
+            8,
+            floor_roughness=0.0,
+            corridor_distortion=5.0,
+            corridor_distortion_scale=14.0,
+        )
 
         self.assertGreater(
             max(
@@ -775,7 +785,7 @@ class CaveGeometryTests(unittest.TestCase):
             key=max,
         )
         largest_bulge = max(strongest_local_bulge)
-        self.assertGreater(largest_bulge, 0.8)
+        self.assertGreater(largest_bulge, 1.5)
         self.assertLess(
             sum(
                 displacement > largest_bulge * 0.75
@@ -783,6 +793,11 @@ class CaveGeometryTests(unittest.TestCase):
             ),
             wall_profile_size // 2,
         )
+        largest_long_scale_bulge = max(
+            math.dist(base, distorted)
+            for base, distorted in zip(regular, amount_five_long_scale)
+        )
+        self.assertGreater(largest_long_scale_bulge, 1.0)
 
     def test_corridor_distortion_scale_broadens_longitudinal_features(self):
         stations = generate_stations(8, 5.0, 8, 0.0, 0, 2.0)

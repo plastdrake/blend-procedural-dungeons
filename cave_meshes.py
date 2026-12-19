@@ -73,7 +73,7 @@ def build_cave_mesh(
             f"{MAX_ROCK_SHARPNESS}."
         )
     corridor_distortion = min(corridor_distortion, 5.0)
-    maximum_bulge_fraction = min(corridor_distortion * 0.3, 0.55)
+    maximum_bulge_fraction = min(corridor_distortion * 0.3, 0.9)
 
     half_width = tunnel_width * 0.5
     shoulder_height = tunnel_height * PORTAL_HEIGHT_SCALE
@@ -244,8 +244,12 @@ def build_cave_mesh(
             minimum_distortion_scale,
         )
         effective_profile_distortion_scale = max(
-            effective_distortion_scale * 0.5,
+            effective_distortion_scale * 0.15,
             maximum_profile_spacing * maximum_station_scale * 3.0,
+            min(half_width, tunnel_height)
+            * maximum_station_scale
+            * maximum_bulge_fraction
+            * 2.0,
         )
     else:
         effective_distortion_scale = corridor_distortion_scale
@@ -432,13 +436,13 @@ def build_cave_mesh(
                     bump_noise
                     * corridor_distortion
                     * min(half_width, tunnel_height)
-                    * 0.3
+                    * 0.6
                     * station.scale
                     * portal_blend,
                     min(
                         min(half_width, tunnel_height)
                         * maximum_bulge_fraction,
-                        effective_profile_distortion_scale * 0.9,
+                        effective_profile_distortion_scale * 0.5,
                     )
                     * station.scale
                     * portal_blend,
