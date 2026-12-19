@@ -29,7 +29,7 @@ try:
     scene = bpy.context.scene
     settings = scene.cavecrafter_settings
     settings.generation_mode = "GUIDES"
-    settings.roughness = 0.5
+    settings.roughness = 0.89
     settings.corridor_distortion = 5.0
     require(
         settings.corridor_distortion == 5.0,
@@ -37,13 +37,16 @@ try:
     )
     settings.corridor_distortion_scale = 14.0
     settings.merge_resolution = 0.25
-    settings.floor_roughness = 0.35
-    settings.rock_sharpness = 1.5
+    settings.floor_roughness = 0.56
+    settings.rock_noise_scale = 2.07
+    settings.rock_sharpness = 1.43
 
     require(
         bpy.ops.mesh.cavecrafter_add_guide(guide_kind="main") == {"FINISHED"},
         "Main guide creation failed.",
     )
+    main_guide = bpy.context.object
+    main_guide.data.splines[0].bezier_points[-1].co = (10.0, 3.0, 0.0)
     scene.cursor.location = (5.0, 0.0, 0.0)
     require(
         bpy.ops.mesh.cavecrafter_add_chamber_guide() == {"FINISHED"},

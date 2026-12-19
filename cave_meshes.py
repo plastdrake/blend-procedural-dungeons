@@ -41,6 +41,90 @@ FLOOR_SEGMENTS = 8
 PORTAL_HEIGHT_SCALE = 0.72
 
 
+def _curvature_safe_section_scales(stations, profile, closed):
+    section_scales = [
+        (station.scale, station.height_scale)
+        for station in stations
+    ]
+    if len(stations) < 3:
+        return section_scales
+
+    start = 0 if closed else 1
+    stop = len(stations) if closed else len(stations) - 1
+    for index in range(start, stop):
+        previous = stations[(index - 1) % len(stations)]
+        station = stations[index]
+        following = stations[(index + 1) % len(stations)]
+        incoming = tuple(
+            station[axis] - previous[axis]
+            for axis in range(3)
+        )
+        outgoing = tuple(
+            following[axis] - station[axis]
+            for axis in range(3)
+        )
+        incoming_length = math.sqrt(sum(value * value for value in incoming))
+        outgoing_length = math.sqrt(sum(value * value for value in outgoing))
+        if incoming_length <= 1e-8 or outgoing_length <= 1e-8:
+            continue
+        incoming = tuple(value / incoming_length for value in incoming)
+        outgoing = tuple(value / outgoing_length for value in outgoing)
+        turn = tuple(
+            outgoing[axis] - incoming[axis]
+            for axis in range(3)
+        )
+        turn_length = math.sqrt(sum(value * value for value in turn))
+        if turn_length <= 1e-8:
+            continue
+        turn_normal = tuple(value / turn_length for value in turn)
+        turn_angle = math.acos(
+            max(
+                -1.0,
+                min(
+                    1.0,
+                    sum(incoming[axis] * outgoing[axis] for axis in range(3)),
+                ),
+            )
+        )
+        average_spacing = (incoming_length + outgoing_length) * 0.5
+        curvature_radius = average_spacing / turn_angle
+
+        tangent = _unit_tangent(stations, index, closed=closed)
+        horizontal_length = math.hypot(tangent[0], tangent[1])
+        if horizontal_length <= 1e-8:
+            continue
+        lateral = (
+            -tangent[1] / horizontal_length,
+            tangent[0] / horizontal_length,
+            0.0,
+        )
+        up = (
+            -tangent[2] * tangent[0] / horizontal_length,
+            -tangent[2] * tangent[1] / horizontal_length,
+            horizontal_length,
+        )
+        maximum_inward_offset = max(
+            sum(
+                turn_normal[axis]
+                * (
+                    lateral[axis] * local_x * station.scale
+                    + up[axis] * local_z * station.height_scale
+                )
+                for axis in range(3)
+            )
+            for local_x, local_z in profile
+        )
+        safe_radius = curvature_radius * 0.8
+        if maximum_inward_offset <= safe_radius:
+            continue
+        scale = safe_radius / maximum_inward_offset
+        section_scales[index] = (
+            station.scale * scale,
+            station.height_scale * scale,
+        )
+    return section_scales
+
+
 def build_cave_mesh(
     stations: List[Station],
     tunnel_width: float,
@@ -210,6 +294,11 @@ def build_cave_mesh(
             + math.dist(first, second)
         )
     profile_perimeter = profile_distances[-1]
+    section_scales = _curvature_safe_section_scales(
+        stations,
+        profile,
+        closed,
+    )
     rock_field = RockNoiseField(rock_scale, seed, rock_sharpness)
     if corridor_distortion > 0.0:
         maximum_profile_spacing = max(
@@ -229,8 +318,8 @@ def build_cave_mesh(
                 math.dist(stations[-1][:3], stations[0][:3]),
             )
         maximum_station_scale = max(
-            max(station.scale, station.height_scale)
-            for station in stations
+            max(section_scale)
+            for section_scale in section_scales
         )
         minimum_distortion_scale = maximum_station_spacing * 4.0
         effective_distortion_scale = max(
@@ -368,8 +457,11 @@ def build_cave_mesh(
             portal_x, portal_z = portal_profile[profile_index]
             local_x = portal_x + (local_x - portal_x) * portal_blend
             local_z = portal_z + (local_z - portal_z) * portal_blend
-            scaled_x = local_x * station.scale
-            scaled_z = local_z * station.height_scale
+            station_scale, station_height_scale = section_scales[
+                station_index
+            ]
+            scaled_x = local_x * station_scale
+            scaled_z = local_z * station_height_scale
             if profile_index in floor_profile_indices:
                 floor_factor = math.sin(
                     math.pi * (local_x + half_width) / tunnel_width
@@ -384,12 +476,21 @@ def build_cave_mesh(
                         * floor_roughness
                         * min(half_width, tunnel_height)
                         * 0.06
-                        * station.scale
+                        * station_scale
                         * portal_blend
                         * floor_factor
                     )
                     scaled_z += floor_displacement
             else:
+                floor_relief_blend = min(
+                    1.0,
+                    max(0.0, local_z / (tunnel_height * 0.3)),
+                )
+                floor_relief_blend = (
+                    floor_relief_blend
+                    * floor_relief_blend
+                    * (3.0 - 2.0 * floor_relief_blend)
+                )
                 surface_position = (
                     station.x + lateral_x * scaled_x + up_x * scaled_z,
                     station.y + lateral_y * scaled_x + up_y * scaled_z,
@@ -403,6 +504,7 @@ def build_cave_mesh(
                 displacement = (
                     rock_noise
                     * portal_blend
+                    * floor_relief_blend
                     * (0.65 if station_index in opening_noise_stations else 1.0)
                     * roughness
                     * (1.4 if profile_index in wall_profile_indices else 1.0)
@@ -412,7 +514,7 @@ def build_cave_mesh(
                         * ROCK_DISPLACEMENT_FRACTION,
                         min(half_width, tunnel_height) * 0.65,
                     )
-                    * station.scale
+                    * station_scale
                 )
                 normal_x, normal_z = profile_normals[profile_index]
                 scaled_x += displacement * normal_x
@@ -435,7 +537,8 @@ def build_cave_mesh(
                     * corridor_distortion
                     * min(half_width, tunnel_height)
                     * 0.6
-                    * station.scale
+                    * station_scale
+                    * floor_relief_blend
                     * portal_blend,
                     min(
                         min(half_width, tunnel_height)
@@ -444,7 +547,7 @@ def build_cave_mesh(
                         effective_distortion_scale * 0.15,
                     )
                     * distortion_scale_strength
-                    * station.scale
+                    * station_scale
                     * portal_blend,
                 )
                 scaled_x += outward_bump * normal_x

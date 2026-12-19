@@ -46,7 +46,9 @@ blender --command extension build
 
 - **Seed** makes the layout repeatable.
 - **Segments** and **Segment Length** control the passage's route and length.
-- **Tunnel Width** and **Tunnel Height** set the passage dimensions.
+- **Tunnel Width** and **Tunnel Height** set the passage dimensions. Sections
+  automatically narrow at tight bends when needed to prevent the tunnel walls
+  from folding through themselves.
 - **Side Passages** and **Branch Length** add connected branches.
 - **Loops** add alternate routes that reconnect at two points along the main
   passage. Loop locations depend on the layout seed and available space.

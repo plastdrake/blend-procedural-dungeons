@@ -82,6 +82,45 @@ class CaveGeometryTests(unittest.TestCase):
                 )
                 self.assertEqual(_folded_quad_count(vertices, faces), 0)
 
+    def test_curved_chamber_expansion_limits_tunnel_quad_folds(self):
+        for seed in (1, 17):
+            with self.subTest(seed=seed):
+                path = generate_cave_paths(
+                    12,
+                    5.0,
+                    seed,
+                    35.0,
+                    3,
+                    2.2,
+                    2.2,
+                    6.0,
+                    12.0,
+                    2,
+                    4,
+                    1,
+                    4.0,
+                )[0]
+                fold_counts = []
+                for distortion in (0.0, 5.0):
+                    vertices, faces = build_cave_mesh(
+                        path.stations,
+                        4.0,
+                        3.0,
+                        0.89,
+                        seed,
+                        floor_roughness=0.56,
+                        rock_scale=2.07,
+                        corridor_distortion=distortion,
+                        corridor_distortion_scale=14.0,
+                        rock_sharpness=1.43,
+                        openings=path.openings,
+                        closed=path.closed,
+                    )
+                    fold_counts.append(_folded_quad_count(vertices, faces))
+
+                self.assertLessEqual(fold_counts[0], 5)
+                self.assertLessEqual(fold_counts[1], fold_counts[0] + 1)
+
     def test_extreme_room_relief_does_not_fold_surface_quads(self):
         vertices, faces = build_chamber_volume_mesh(
             center=(0.0, 0.0, 0.0),
@@ -789,7 +828,7 @@ class CaveGeometryTests(unittest.TestCase):
             key=max,
         )
         largest_bulge = max(strongest_local_bulge)
-        self.assertGreater(largest_bulge, 1.2)
+        self.assertGreater(largest_bulge, 1.0)
         self.assertLess(
             sum(
                 displacement > largest_bulge * 0.75
