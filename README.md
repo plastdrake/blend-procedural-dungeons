@@ -69,7 +69,7 @@ blender --command extension build
   passage walls and ceilings. **Distortion Scale** independently sets the
   approximate bulge size in world units; for example, 8 creates features about
   eight units long and wide. Amounts above 1 create stronger protrusions, up
-  to 2. Bulge size and relief are bounded to prevent folded, spike-like
+  to 5. Bulge size and relief are bounded to prevent folded, spike-like
   geometry, and scales below the mesh's resolution are widened automatically.
   Set distortion to zero for a consistent corridor profile.
 - **Floor Unevenness** adds subtle, adjustable relief across the walking

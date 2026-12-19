@@ -186,7 +186,7 @@ class CAVECRAFTER_PG_settings(bpy.types.PropertyGroup):
         ),
         default=0.35,
         min=0.0,
-        max=2.0,
+        max=5.0,
     )
     corridor_distortion_scale: FloatProperty(
         name="Distortion Scale",

@@ -72,7 +72,7 @@ def build_cave_mesh(
             f"Rock sharpness must be between {MIN_ROCK_SHARPNESS} and "
             f"{MAX_ROCK_SHARPNESS}."
         )
-    corridor_distortion = min(corridor_distortion, 2.0)
+    corridor_distortion = min(corridor_distortion, 5.0)
 
     half_width = tunnel_width * 0.5
     shoulder_height = tunnel_height * PORTAL_HEIGHT_SCALE
@@ -211,6 +211,7 @@ def build_cave_mesh(
     profile_perimeter = profile_distances[-1]
     rock_field = RockNoiseField(rock_scale, seed, rock_sharpness)
     if corridor_distortion > 0.0:
+        maximum_bulge_fraction = min(corridor_distortion * 0.3, 1.5)
         maximum_profile_spacing = max(
             math.dist(profile[index], profile[(index + 1) % len(profile)])
             for index in range(len(profile))
@@ -239,8 +240,7 @@ def build_cave_mesh(
             * 4.0,
             min(half_width, tunnel_height)
             * maximum_station_scale
-            * 0.45
-            * corridor_distortion
+            * maximum_bulge_fraction
             * 3.0,
         )
         effective_distortion_scale = max(
@@ -435,7 +435,7 @@ def build_cave_mesh(
                     * station.scale
                     * portal_blend,
                     min(half_width, tunnel_height)
-                    * 0.45
+                    * min(corridor_distortion * 0.3, 1.5)
                     * station.scale
                     * portal_blend,
                 )

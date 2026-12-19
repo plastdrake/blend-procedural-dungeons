@@ -488,7 +488,7 @@ class CAVECRAFTER_OT_generate(bpy.types.Operator):
             )
             _recalculate_face_normals(mesh)
             if hasattr(mesh, "set_sharp_from_angle"):
-                mesh.set_sharp_from_angle(angle=math.radians(75.0))
+                mesh.set_sharp_from_angle(angle=math.radians(90.0))
                 _clear_connection_sharp_edges(
                     mesh,
                     connection_centers,

@@ -31,9 +31,9 @@ try:
     settings = scene.cavecrafter_settings
     settings.generation_mode = "GUIDES"
     settings.roughness = 0.5
-    settings.corridor_distortion = 2.0
+    settings.corridor_distortion = 5.0
     require(
-        settings.corridor_distortion == 2.0,
+        settings.corridor_distortion == 5.0,
         "Maximum corridor distortion was clamped.",
     )
     settings.corridor_distortion_scale = 0.25

@@ -74,7 +74,7 @@ class CaveGeometryTests(unittest.TestCase):
             seed=41,
             floor_roughness=0.0,
             rock_scale=1.0,
-            corridor_distortion=2.0,
+            corridor_distortion=5.0,
             corridor_distortion_scale=0.25,
             rock_sharpness=4.0,
         )
@@ -725,6 +725,15 @@ class CaveGeometryTests(unittest.TestCase):
             floor_roughness=0.0,
             corridor_distortion=2.0,
         )
+        amount_five, _ = build_cave_mesh(
+            stations,
+            4.0,
+            3.0,
+            0.0,
+            8,
+            floor_roughness=0.0,
+            corridor_distortion=5.0,
+        )
 
         self.assertGreater(
             max(
@@ -733,10 +742,17 @@ class CaveGeometryTests(unittest.TestCase):
             ),
             0.3,
         )
+        self.assertGreater(
+            max(
+                math.dist(two, five)
+                for two, five in zip(amount_two, amount_five)
+            ),
+            0.5,
+        )
         self.assertLessEqual(
             max(
                 math.dist(base, distorted)
-                for base, distorted in zip(regular, amount_two)
+                for base, distorted in zip(regular, amount_five)
             ),
             3.0 + 1e-6,
         )
