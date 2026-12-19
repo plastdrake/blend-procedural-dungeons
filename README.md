@@ -62,6 +62,10 @@ blender --command extension build
   detail and take longer to generate; larger values produce coarser meshes
   more quickly.
 
+If relief produces intersecting surfaces, Cave Crafter retries up to three
+deterministic noise patterns and applies localized smoothing and remeshing
+before reporting an unresolved intersection.
+
 ### Chamber guide controls
 
 Each **Chamber Volume** guide has its own **Width**, **Length**, **Height**,

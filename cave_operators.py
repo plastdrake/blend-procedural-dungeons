@@ -23,6 +23,8 @@ from .cave_volumes import build_chamber_volume_mesh
 
 
 POST_MERGE_RELIEF_FRACTION = 0.9
+RELIEF_NOISE_ATTEMPTS = 3
+RELIEF_RETRY_SEED_STEP = 104729
 
 
 def _reopen_cave_entrances(cave_object, entrances, voxel_size):
@@ -336,7 +338,7 @@ def _repair_surface_intersections(
             merge_resolution,
         )
         if not centers:
-            return
+            return 0
         _smooth_connection_regions(
             mesh,
             centers,
@@ -372,13 +374,7 @@ def _repair_surface_intersections(
                 "Blender cancelled final localized intersection repair."
             )
         remaining = _surface_intersection_centers(mesh, merge_resolution)
-    if remaining:
-        raise RuntimeError(
-            "The remeshed cave still contains "
-            f"{len(remaining)} intersecting surface regions. "
-            "Try reducing rockiness or corridor distortion, or increase "
-            "surface smoothing."
-        )
+    return len(remaining)
 
 
 def _room_connection_fade_points(paths, room_guide, tunnel_width):
@@ -841,6 +837,7 @@ class CAVECRAFTER_OT_generate(bpy.types.Operator):
                     closed_main_loop=settings.closed_main_loop,
                 )
                 room_meshes = []
+                room_guides = []
                 room_connection_fade_stations = None
             for path_index, path in enumerate(paths):
                 for main_station_index, own_station_index in path.attachments:
@@ -868,47 +865,56 @@ class CAVECRAFTER_OT_generate(bpy.types.Operator):
                         )
                     )
             connection_centers = list(dict.fromkeys(connection_centers))
-            vertices, faces = build_cave_system_mesh(
-                paths=paths,
-                tunnel_width=settings.tunnel_width,
-                tunnel_height=settings.tunnel_height,
-                roughness=0.0,
-                seed=settings.seed,
-                floor_roughness=settings.floor_roughness,
-                rock_scale=settings.rock_noise_scale,
-                corridor_distortion=settings.corridor_distortion,
-                corridor_distortion_scale=(
-                    settings.corridor_distortion_scale
-                ),
-                rock_sharpness=settings.rock_sharpness,
-                relief_fade_stations=(
-                    [
-                        sorted(stations)
-                        for stations in room_connection_fade_stations
-                    ]
-                    if room_connection_fade_stations is not None
-                    else None
-                ),
-            )
-            entrances = cap_cave_entrances(
-                vertices,
-                faces,
-                paths,
-                settings.tunnel_width,
-                settings.tunnel_height,
-            )
-            if settings.generation_mode == "GUIDES":
-                entrances = _filter_entrances_covered_by_rooms(
-                    entrances,
-                    room_guides,
+
+            def build_candidate_geometry(seed):
+                candidate_vertices, candidate_faces = build_cave_system_mesh(
+                    paths=paths,
+                    tunnel_width=settings.tunnel_width,
+                    tunnel_height=settings.tunnel_height,
+                    roughness=0.0,
+                    seed=seed,
+                    floor_roughness=settings.floor_roughness,
+                    rock_scale=settings.rock_noise_scale,
+                    corridor_distortion=settings.corridor_distortion,
+                    corridor_distortion_scale=(
+                        settings.corridor_distortion_scale
+                    ),
+                    rock_sharpness=settings.rock_sharpness,
+                    relief_fade_stations=(
+                        [
+                            sorted(stations)
+                            for stations in room_connection_fade_stations
+                        ]
+                        if room_connection_fade_stations is not None
+                        else None
+                    ),
                 )
-                for room_vertices, room_faces in room_meshes:
-                    vertex_offset = len(vertices)
-                    vertices.extend(room_vertices)
-                    faces.extend(
-                        tuple(vertex + vertex_offset for vertex in face)
-                        for face in room_faces
+                candidate_entrances = cap_cave_entrances(
+                    candidate_vertices,
+                    candidate_faces,
+                    paths,
+                    settings.tunnel_width,
+                    settings.tunnel_height,
+                )
+                if settings.generation_mode == "GUIDES":
+                    candidate_entrances = _filter_entrances_covered_by_rooms(
+                        candidate_entrances,
+                        room_guides,
                     )
+                    for room_vertices, room_faces in room_meshes:
+                        vertex_offset = len(candidate_vertices)
+                        candidate_vertices.extend(room_vertices)
+                        candidate_faces.extend(
+                            tuple(vertex + vertex_offset for vertex in face)
+                            for face in room_faces
+                        )
+                return (
+                    candidate_vertices,
+                    candidate_faces,
+                    candidate_entrances,
+                )
+
+            vertices, faces, entrances = build_candidate_geometry(settings.seed)
         except ValueError as error:
             self.report({"ERROR"}, str(error))
             return {"CANCELLED"}
@@ -948,40 +954,73 @@ class CAVECRAFTER_OT_generate(bpy.types.Operator):
         cave_object.select_set(True)
         context.view_layer.objects.active = cave_object
         try:
-            _recalculate_face_normals(mesh)
-            mesh.remesh_voxel_size = settings.merge_resolution
-            result = bpy.ops.object.voxel_remesh()
-            if "FINISHED" not in result:
-                raise RuntimeError("Blender cancelled voxel remeshing.")
-            _smooth_connection_regions(
-                mesh,
-                connection_centers,
-                settings.tunnel_width * 1.5,
-            )
-            _recalculate_face_normals(mesh)
-            _apply_geometric_rock_relief(
-                mesh=mesh,
-                room_guides=room_guides,
-                roughness=settings.roughness,
-                seed=settings.seed,
-                rock_scale=settings.rock_noise_scale,
-                rock_sharpness=settings.rock_sharpness,
-                tunnel_width=settings.tunnel_width,
-                tunnel_height=settings.tunnel_height,
-                merge_resolution=settings.merge_resolution,
-                connection_centers=list(
-                    dict.fromkeys(
-                        connection_centers
-                        + [entrance[3] for entrance in entrances]
+            for attempt_index in range(RELIEF_NOISE_ATTEMPTS):
+                candidate_seed = (
+                    settings.seed
+                    + attempt_index * RELIEF_RETRY_SEED_STEP
+                )
+                if attempt_index:
+                    vertices, faces, entrances = build_candidate_geometry(
+                        candidate_seed
                     )
-                ),
-                surface_smoothing=settings.rock_surface_smoothing,
-            )
-            _repair_surface_intersections(
-                cave_object,
-                settings.merge_resolution,
-                settings.tunnel_width,
-            )
+                    candidate_mesh = bpy.data.meshes.new(
+                        "Cave System Mesh"
+                    )
+                    candidate_mesh.from_pydata(vertices, [], faces)
+                    candidate_mesh.materials.append(material)
+                    candidate_mesh.update()
+                    previous_mesh = cave_object.data
+                    cave_object.data = candidate_mesh
+                    mesh = candidate_mesh
+                    if previous_mesh.users == 0:
+                        bpy.data.meshes.remove(previous_mesh)
+
+                for polygon in mesh.polygons:
+                    polygon.use_smooth = True
+                _recalculate_face_normals(mesh)
+                mesh.remesh_voxel_size = settings.merge_resolution
+                result = bpy.ops.object.voxel_remesh()
+                if "FINISHED" not in result:
+                    raise RuntimeError("Blender cancelled voxel remeshing.")
+                _smooth_connection_regions(
+                    mesh,
+                    connection_centers,
+                    settings.tunnel_width * 1.5,
+                )
+                _recalculate_face_normals(mesh)
+                _apply_geometric_rock_relief(
+                    mesh=mesh,
+                    room_guides=room_guides,
+                    roughness=settings.roughness,
+                    seed=candidate_seed,
+                    rock_scale=settings.rock_noise_scale,
+                    rock_sharpness=settings.rock_sharpness,
+                    tunnel_width=settings.tunnel_width,
+                    tunnel_height=settings.tunnel_height,
+                    merge_resolution=settings.merge_resolution,
+                    connection_centers=list(
+                        dict.fromkeys(
+                            connection_centers
+                            + [entrance[3] for entrance in entrances]
+                        )
+                    ),
+                    surface_smoothing=settings.rock_surface_smoothing,
+                )
+                intersection_count = _repair_surface_intersections(
+                    cave_object,
+                    settings.merge_resolution,
+                    settings.tunnel_width,
+                )
+                if intersection_count == 0:
+                    break
+            else:
+                raise RuntimeError(
+                    "The cave still contains "
+                    f"{intersection_count} intersecting surface regions "
+                    f"after {RELIEF_NOISE_ATTEMPTS} noise patterns and "
+                    "automatic local repairs."
+                )
+
             _reopen_cave_entrances(
                 cave_object,
                 entrances,
