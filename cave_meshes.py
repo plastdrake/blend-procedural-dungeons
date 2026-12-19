@@ -210,6 +210,45 @@ def build_cave_mesh(
         )
     profile_perimeter = profile_distances[-1]
     rock_field = RockNoiseField(rock_scale, seed, rock_sharpness)
+    if corridor_distortion > 0.0:
+        maximum_profile_spacing = max(
+            math.dist(profile[index], profile[(index + 1) % len(profile)])
+            for index in range(len(profile))
+        )
+        maximum_station_spacing = max(
+            (
+                math.dist(first[:3], second[:3])
+                for first, second in zip(stations, stations[1:])
+            ),
+            default=0.0,
+        )
+        if closed:
+            maximum_station_spacing = max(
+                maximum_station_spacing,
+                math.dist(stations[-1][:3], stations[0][:3]),
+            )
+        maximum_station_scale = max(
+            max(station.scale, station.height_scale)
+            for station in stations
+        )
+        minimum_distortion_scale = max(
+            max(
+                maximum_profile_spacing * maximum_station_scale,
+                maximum_station_spacing,
+            )
+            * 4.0,
+            min(half_width, tunnel_height)
+            * maximum_station_scale
+            * 0.45
+            * corridor_distortion
+            * 3.0,
+        )
+        effective_distortion_scale = max(
+            corridor_distortion_scale,
+            minimum_distortion_scale,
+        )
+    else:
+        effective_distortion_scale = corridor_distortion_scale
 
     def make_distance_noise_field(station_spacing: float, profile_spacing: float):
         station_cells = max(1, round(route_length / station_spacing))
@@ -267,8 +306,8 @@ def build_cave_mesh(
 
     corridor_shape_noise = (
         make_distance_noise_field(
-            corridor_distortion_scale,
-            corridor_distortion_scale,
+            effective_distortion_scale,
+            effective_distortion_scale,
         )
         if corridor_distortion > 0.0
         else None
@@ -392,11 +431,11 @@ def build_cave_mesh(
                     bump_noise
                     * corridor_distortion
                     * min(half_width, tunnel_height)
-                    * 1.3
+                    * 0.3
                     * station.scale
                     * portal_blend,
                     min(half_width, tunnel_height)
-                    * 1.5
+                    * 0.45
                     * station.scale
                     * portal_blend,
                 )
@@ -610,6 +649,7 @@ def _bridge_boundary_loops(
             faces.append((first_current, second_next, second_current))
             second_index += 1
 
+
 def build_cave_system_mesh(
     paths: List[CavePath],
     tunnel_width: float,
@@ -621,7 +661,15 @@ def build_cave_system_mesh(
     corridor_distortion: float = 0.0,
     corridor_distortion_scale: float = 6.0,
     rock_sharpness: float = 1.0,
+    relief_fade_stations: Optional[List[List[int]]] = None,
 ) -> Tuple[List[Vector3], List[Face]]:
+    if (
+        relief_fade_stations is not None
+        and len(relief_fade_stations) != len(paths)
+    ):
+        raise ValueError(
+            "Relief fade station lists must match the cave path count."
+        )
     vertices = []
     faces = []
     path_boundary_loops = []
@@ -633,6 +681,10 @@ def build_cave_system_mesh(
         portal_stations_by_path[path_index].extend(
             station_index for _, station_index in path.attachments
         )
+        if relief_fade_stations is not None:
+            portal_stations_by_path[path_index].extend(
+                relief_fade_stations[path_index]
+            )
         for target_path_index, target_station_index, own_station_index in (
             path.connections
         ):

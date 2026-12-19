@@ -93,12 +93,12 @@ def build_chamber_volume_mesh(
     ) * roughness
     shape_displacement_limit = (
         min(
-            min_dimension * 0.28,
-            feature_size * 0.5,
+            min_dimension * 0.1,
+            feature_size * 0.15,
         )
         * shape_distortion
     )
-    shape_noise_scale = feature_size / 3.0
+    shape_noise_scale = feature_size
     shape_phase = random.Random(seed ^ 0x3C6EF372).uniform(0.0, math.tau)
     rock_field = RockNoiseField(noise_scale, seed, rock_sharpness)
 

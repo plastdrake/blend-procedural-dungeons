@@ -152,7 +152,8 @@ def _room_connection_fade_points(paths, room_guide, tunnel_width):
     crossing_points = []
     fade_radius = tunnel_width * 1.5
     minimum_separation = tunnel_width * 0.25
-    for path in paths:
+    for path_index, path in enumerate(paths):
+        path_crossing_points = []
         station_count = len(path.stations)
         segment_count = station_count if path.closed else station_count - 1
         for segment_index in range(segment_count):
@@ -187,13 +188,19 @@ def _room_connection_fade_points(paths, room_guide, tunnel_width):
                     if all(
                         (crossing - Vector(existing)).length
                         >= minimum_separation
-                        for existing in crossing_points
+                        for existing in path_crossing_points
                     ):
-                        crossing_points.append(tuple(crossing))
+                        path_crossing_points.append(tuple(crossing))
                 previous_t = current_t
                 previous_distance = current_distance
+        crossing_points.extend(
+            (path_index, point) for point in path_crossing_points
+        )
 
-    return [(point, fade_radius) for point in crossing_points]
+    return [
+        (path_index, point, fade_radius)
+        for path_index, point in crossing_points
+    ]
 
 
 class CAVECRAFTER_OT_generate(bpy.types.Operator):
@@ -224,6 +231,7 @@ class CAVECRAFTER_OT_generate(bpy.types.Operator):
                     ),
                 )
                 room_meshes = []
+                room_connection_fade_stations = [set() for _ in paths]
                 for index, room_guide in enumerate(room_guides):
                     (
                         center,
@@ -234,6 +242,22 @@ class CAVECRAFTER_OT_generate(bpy.types.Operator):
                         rock_noise_scale,
                         shape_distortion,
                     ) = room_guide
+                    connection_fade_points = _room_connection_fade_points(
+                        paths,
+                        room_guide,
+                        settings.tunnel_width,
+                    )
+                    for path_index, point, _ in connection_fade_points:
+                        nearest_station = min(
+                            range(len(paths[path_index].stations)),
+                            key=lambda station_index: math.dist(
+                                paths[path_index].stations[station_index][:3],
+                                point,
+                            ),
+                        )
+                        room_connection_fade_stations[path_index].add(
+                            nearest_station
+                        )
                     room_meshes.append(
                         build_chamber_volume_mesh(
                             center=center,
@@ -247,11 +271,10 @@ class CAVECRAFTER_OT_generate(bpy.types.Operator):
                             shape_distortion=shape_distortion,
                             floor_roughness=settings.floor_roughness,
                             rock_sharpness=settings.rock_sharpness,
-                            noise_fade_points=_room_connection_fade_points(
-                                paths,
-                                room_guide,
-                                settings.tunnel_width,
-                            ),
+                            noise_fade_points=[
+                                (point, radius)
+                                for _, point, radius in connection_fade_points
+                            ],
                         )
                     )
             else:
@@ -276,6 +299,7 @@ class CAVECRAFTER_OT_generate(bpy.types.Operator):
                     closed_main_loop=settings.closed_main_loop,
                 )
                 room_meshes = []
+                room_connection_fade_stations = None
             vertices, faces = build_cave_system_mesh(
                 paths=paths,
                 tunnel_width=settings.tunnel_width,
@@ -289,6 +313,14 @@ class CAVECRAFTER_OT_generate(bpy.types.Operator):
                     settings.corridor_distortion_scale
                 ),
                 rock_sharpness=settings.rock_sharpness,
+                relief_fade_stations=(
+                    [
+                        sorted(stations)
+                        for stations in room_connection_fade_stations
+                    ]
+                    if room_connection_fade_stations is not None
+                    else None
+                ),
             )
             entrances = cap_cave_entrances(
                 vertices,

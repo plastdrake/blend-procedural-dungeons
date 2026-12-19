@@ -11,6 +11,7 @@ from cave_noise import (
 )
 from cave_geometry import (
     ARCH_SEGMENTS,
+    CavePath,
     FLOOR_SEGMENTS,
     SAMPLES_PER_SEGMENT,
     Station,
@@ -26,7 +27,73 @@ from cave_geometry import (
 )
 
 
+def _folded_quad_count(vertices, faces):
+    folded = 0
+    for face in faces:
+        if len(face) != 4:
+            continue
+        first, second, third, fourth = (
+            vertices[index] for index in face
+        )
+        first_normal = _cross(
+            _subtract(second, first),
+            _subtract(third, first),
+        )
+        second_normal = _cross(
+            _subtract(third, first),
+            _subtract(fourth, first),
+        )
+        if sum(
+            first_normal[axis] * second_normal[axis]
+            for axis in range(3)
+        ) < 0.0:
+            folded += 1
+    return folded
+
+
+def _cross(first, second):
+    return (
+        first[1] * second[2] - first[2] * second[1],
+        first[2] * second[0] - first[0] * second[2],
+        first[0] * second[1] - first[1] * second[0],
+    )
+
+
+def _subtract(first, second):
+    return tuple(first[axis] - second[axis] for axis in range(3))
+
+
 class CaveGeometryTests(unittest.TestCase):
+    def test_extreme_tunnel_relief_does_not_fold_surface_quads(self):
+        stations = generate_stations(8, 5.0, 41, 35.0, 0, 2.0)
+        vertices, faces = build_cave_mesh(
+            stations,
+            tunnel_width=4.0,
+            tunnel_height=3.0,
+            roughness=1.0,
+            seed=41,
+            floor_roughness=0.0,
+            rock_scale=1.0,
+            corridor_distortion=2.0,
+            corridor_distortion_scale=0.25,
+            rock_sharpness=4.0,
+        )
+        self.assertEqual(_folded_quad_count(vertices, faces), 0)
+
+    def test_extreme_room_relief_does_not_fold_surface_quads(self):
+        vertices, faces = build_chamber_volume_mesh(
+            center=(0.0, 0.0, 0.0),
+            width=2.0,
+            length=2.0,
+            height=2.0,
+            roughness=1.0,
+            noise_scale=0.1,
+            shape_distortion=1.0,
+            floor_roughness=0.0,
+            rock_sharpness=4.0,
+        )
+        self.assertEqual(_folded_quad_count(vertices, faces), 0)
+
     def test_chamber_volume_uses_dimensions_and_rotation(self):
         half_root = math.sqrt(0.5)
         vertices, faces = build_chamber_volume_mesh(
@@ -144,7 +211,7 @@ class CaveGeometryTests(unittest.TestCase):
                 math.dist(smooth, rocky)
                 for smooth, rocky in zip(smooth_vertices, rocky_vertices)
             ),
-            0.5,
+            0.2,
         )
 
     def test_chamber_caps_use_quad_grid_and_floor_can_be_flat(self):
@@ -390,6 +457,47 @@ class CaveGeometryTests(unittest.TestCase):
             negative_vertices[portal_start : 2 * ring_size],
         )
 
+    def test_room_crossings_can_fade_tunnel_relief(self):
+        stations = [
+            Station(float(index), 0.0, 0.0, 1.0)
+            for index in range(3)
+        ]
+        path = CavePath(
+            stations=stations,
+            openings=[],
+            kind="main",
+            closed=False,
+            attachments=(),
+            connections=(),
+        )
+        with mock.patch.object(RockNoiseField, "sample", return_value=0.9):
+            positive_vertices, _ = build_cave_system_mesh(
+                [path],
+                4.0,
+                3.0,
+                1.0,
+                41,
+                floor_roughness=0.0,
+                relief_fade_stations=[[1]],
+            )
+        with mock.patch.object(RockNoiseField, "sample", return_value=-0.9):
+            negative_vertices, _ = build_cave_system_mesh(
+                [path],
+                4.0,
+                3.0,
+                1.0,
+                42,
+                floor_roughness=0.0,
+                relief_fade_stations=[[1]],
+            )
+
+        ring_size = ARCH_SEGMENTS + 2 * WALL_SEGMENTS + FLOOR_SEGMENTS
+        portal_start = ring_size
+        self.assertEqual(
+            positive_vertices[portal_start : 2 * ring_size],
+            negative_vertices[portal_start : 2 * ring_size],
+        )
+
     def test_large_chamber_mesh_resolves_corridor_scale_rock_features(self):
         vertices, faces = build_chamber_volume_mesh(
             center=(0.0, 0.0, 0.0),
@@ -506,7 +614,7 @@ class CaveGeometryTests(unittest.TestCase):
                     regular_vertices, distorted_vertices
                 )
             ),
-            0.5,
+            0.3,
         )
         for axis, expected_extent in enumerate((10.0, 6.0, 8.0)):
             coordinates = [vertex[axis] for vertex in distorted_vertices]
@@ -543,7 +651,7 @@ class CaveGeometryTests(unittest.TestCase):
                 math.dist(small, broad)
                 for small, broad in zip(small_features, broad_features)
             ),
-            0.5,
+            0.3,
         )
 
     def test_corridor_distortion_adds_outward_bulges_without_narrowing(self):
@@ -577,7 +685,7 @@ class CaveGeometryTests(unittest.TestCase):
                     regular_vertices, distorted_vertices
                 )
             ),
-            0.5,
+            0.3,
         )
         for station_index in range(len(stations)):
             left_y = distorted_vertices[
@@ -623,7 +731,7 @@ class CaveGeometryTests(unittest.TestCase):
                 math.dist(one, two)
                 for one, two in zip(amount_one, amount_two)
             ),
-            0.5,
+            0.3,
         )
         self.assertLessEqual(
             max(
@@ -1558,7 +1666,7 @@ class CaveGeometryTests(unittest.TestCase):
                 math.dist(smooth, rough)
                 for smooth, rough in zip(smooth_vertices, rough_vertices)
             ),
-            0.5,
+            0.25,
         )
         wall_indices = set(range(1, WALL_SEGMENTS + 1))
         wall_indices.update(
@@ -1606,8 +1714,8 @@ class CaveGeometryTests(unittest.TestCase):
                     )
                     / radial_length
                 )
-        self.assertLess(min(radial_displacements), -0.15)
-        self.assertGreater(max(radial_displacements), 0.5)
+        self.assertLess(min(radial_displacements), -0.1)
+        self.assertGreater(max(radial_displacements), 0.25)
 
     def test_floor_unevenness_is_separate_and_subtle(self):
         stations = generate_stations(8, 5.0, 8, 15.0, 0, 2.0)

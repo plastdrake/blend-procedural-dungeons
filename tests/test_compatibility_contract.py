@@ -293,6 +293,7 @@ class PublicCompatibilityTests(unittest.TestCase):
                 "paths", "tunnel_width", "tunnel_height", "roughness", "seed",
                 "floor_roughness", "rock_scale", "corridor_distortion",
                 "corridor_distortion_scale", "rock_sharpness",
+                "relief_fade_stations",
             ),
             "build_chamber_volume_mesh": (
                 "center", "width", "length", "height", "rotation", "roughness",
@@ -348,6 +349,7 @@ class PublicCompatibilityTests(unittest.TestCase):
                 "corridor_distortion": 0.0,
                 "corridor_distortion_scale": 6.0,
                 "rock_sharpness": 1.0,
+                "relief_fade_stations": None,
             },
             "build_chamber_volume_mesh": {
                 "rotation": (1.0, 0.0, 0.0, 0.0),
@@ -424,7 +426,7 @@ class PublicCompatibilityTests(unittest.TestCase):
         )
         self.assertEqual(
             _fingerprint([vertex_values, faces]),
-            "7d8fe1a3455a85b1366de4992ccb5f3e35011374035200f41e016414dadd8852",
+            "62a203454e1bbb3219fa7ce0abd10ba8a78352cb88f1b2e1eaf2215cf659772b",
         )
 
     def test_validation_errors_keep_their_messages(self):
