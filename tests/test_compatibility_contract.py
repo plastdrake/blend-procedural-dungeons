@@ -297,7 +297,7 @@ class PublicCompatibilityTests(unittest.TestCase):
             "build_chamber_volume_mesh": (
                 "center", "width", "length", "height", "rotation", "roughness",
                 "seed", "noise_scale", "shape_distortion",
-                "floor_roughness", "rock_sharpness",
+                "floor_roughness", "rock_sharpness", "noise_fade_points",
             ),
             "build_guided_cave_paths": (
                 "main_points", "secondary_guides", "chamber_guides", "tunnel_width",
@@ -357,6 +357,7 @@ class PublicCompatibilityTests(unittest.TestCase):
                 "shape_distortion": 0.0,
                 "floor_roughness": 0.35,
                 "rock_sharpness": 1.0,
+                "noise_fade_points": None,
             },
             "build_guided_cave_paths": {"closed_main_loop": False},
             "cap_cave_entrances": {"tunnel_height": None},

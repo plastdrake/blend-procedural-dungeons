@@ -520,9 +520,6 @@ def _bridge_boundary_loops(
     faces: List[Face],
     first_loop: List[int],
     second_loop: List[int],
-    roughness: float = 0.0,
-    seed: int = 0,
-    displacement_limit: float = 0.0,
 ) -> None:
     if not first_loop or not second_loop:
         raise ValueError("Cannot bridge an empty cave portal boundary.")
@@ -547,7 +544,6 @@ def _bridge_boundary_loops(
 
     first_loop = orient_loop(first_loop, follow_surface_boundary=False)
     second_loop = orient_loop(second_loop, follow_surface_boundary=True)
-    bridge_face_start = len(faces)
     first_parameters = _loop_perimeter_parameters(vertices, first_loop)
     best_score = float("inf")
     best_loop = None
@@ -613,79 +609,6 @@ def _bridge_boundary_loops(
             second_next = second_loop[(second_index + 1) % len(second_loop)]
             faces.append((first_current, second_next, second_current))
             second_index += 1
-
-    if roughness <= 0.0 or displacement_limit <= 0.0:
-        return
-
-    rng = random.Random(seed)
-    roughened_faces = []
-    for face in faces[bridge_face_start:]:
-        origin = vertices[face[0]]
-        normal = (0.0, 0.0, 0.0)
-        for index in range(1, len(face) - 1):
-            second = vertices[face[index]]
-            third = vertices[face[index + 1]]
-            first_edge = tuple(second[axis] - origin[axis] for axis in range(3))
-            second_edge = tuple(third[axis] - origin[axis] for axis in range(3))
-            candidate = (
-                first_edge[1] * second_edge[2] - first_edge[2] * second_edge[1],
-                first_edge[2] * second_edge[0] - first_edge[0] * second_edge[2],
-                first_edge[0] * second_edge[1] - first_edge[1] * second_edge[0],
-            )
-            length = math.sqrt(sum(component * component for component in candidate))
-            if length > 1e-8:
-                normal = tuple(component / length for component in candidate)
-                break
-
-        center = tuple(
-            sum(vertices[vertex][axis] for vertex in face) / len(face)
-            for axis in range(3)
-        )
-        edge_lengths = [
-            math.dist(
-                vertices[face[index]],
-                vertices[face[(index + 1) % len(face)]],
-            )
-            for index in range(len(face))
-        ]
-        maximum_edge = max(edge_lengths)
-        twice_area = 0.0
-        for index in range(len(face)):
-            first = vertices[face[index]]
-            second = vertices[face[(index + 1) % len(face)]]
-            twice_area += (
-                normal[0]
-                * (first[1] * second[2] - first[2] * second[1])
-                + normal[1]
-                * (first[2] * second[0] - first[0] * second[2])
-                + normal[2]
-                * (first[0] * second[1] - first[1] * second[0])
-            )
-        minimum_altitude = abs(twice_area) / max(maximum_edge, 1e-8)
-        displacement_limit_for_face = min(
-            displacement_limit * roughness,
-            minimum_altitude * 0.12,
-        )
-        displacement = (
-            rng.uniform(-1.0, 1.0) * displacement_limit_for_face
-        )
-        center_index = len(vertices)
-        vertices.append(
-            tuple(
-                center[axis] + normal[axis] * displacement
-                for axis in range(3)
-            )
-        )
-        roughened_faces.extend(
-            (
-                face[index],
-                face[(index + 1) % len(face)],
-                center_index,
-            )
-            for index in range(len(face))
-        )
-    faces[bridge_face_start:] = roughened_faces
-
 
 def build_cave_system_mesh(
     paths: List[CavePath],
@@ -862,9 +785,6 @@ def build_cave_system_mesh(
             faces,
             target_loop,
             source_loop,
-            roughness=roughness,
-            seed=seed ^ (connection_index * 0x9E3779B1),
-            displacement_limit=min(tunnel_width, tunnel_height) * 0.25,
         )
         used_loops_by_path[target_path_index].add(target_loop_index)
         used_loops_by_path[source_path_index].add(source_loop_index)

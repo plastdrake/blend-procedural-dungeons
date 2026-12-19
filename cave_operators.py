@@ -4,7 +4,7 @@ import math
 
 import bmesh
 import bpy
-from mathutils import Vector
+from mathutils import Quaternion, Vector
 
 from .cave_meshes import (
     _boundary_loops,
@@ -136,6 +136,66 @@ def _recalculate_face_normals(mesh):
     mesh.update()
 
 
+def _room_connection_fade_points(paths, room_guide, tunnel_width):
+    center, width, length, height, rotation, _, shape_distortion = room_guide
+    half_dimensions = (width * 0.5, length * 0.5, height * 0.5)
+    inverse_rotation = Quaternion(rotation).inverted()
+    exponent = 0.72 + 0.18 * max(0.0, min(shape_distortion, 1.0))
+
+    def boundary_distance(position):
+        local = inverse_rotation @ (Vector(position) - Vector(center))
+        return sum(
+            abs(local[axis] / half_dimensions[axis]) ** (2.0 / exponent)
+            for axis in range(3)
+        ) - 1.0
+
+    crossing_points = []
+    fade_radius = tunnel_width * 1.5
+    minimum_separation = tunnel_width * 0.25
+    for path in paths:
+        station_count = len(path.stations)
+        segment_count = station_count if path.closed else station_count - 1
+        for segment_index in range(segment_count):
+            start = Vector(path.stations[segment_index][:3])
+            end = Vector(path.stations[(segment_index + 1) % station_count][:3])
+            sample_step = min(half_dimensions) * 0.5
+            sample_count = max(
+                4,
+                math.ceil((end - start).length / sample_step),
+            )
+            previous_t = 0.0
+            previous_distance = boundary_distance(start)
+            for sample_index in range(1, sample_count + 1):
+                current_t = sample_index / sample_count
+                current = start.lerp(end, current_t)
+                current_distance = boundary_distance(current)
+                if abs(previous_distance) <= 1e-8:
+                    crossing_t = previous_t
+                elif abs(current_distance) <= 1e-8:
+                    crossing_t = current_t
+                elif previous_distance * current_distance < 0.0:
+                    blend = previous_distance / (
+                        previous_distance - current_distance
+                    )
+                    crossing_t = previous_t + (
+                        current_t - previous_t
+                    ) * blend
+                else:
+                    crossing_t = None
+                if crossing_t is not None:
+                    crossing = start.lerp(end, crossing_t)
+                    if all(
+                        (crossing - Vector(existing)).length
+                        >= minimum_separation
+                        for existing in crossing_points
+                    ):
+                        crossing_points.append(tuple(crossing))
+                previous_t = current_t
+                previous_distance = current_distance
+
+    return [(point, fade_radius) for point in crossing_points]
+
+
 class CAVECRAFTER_OT_generate(bpy.types.Operator):
     bl_idname = "mesh.cavecrafter_generate"
     bl_label = "Generate Cave System"
@@ -163,21 +223,9 @@ class CAVECRAFTER_OT_generate(bpy.types.Operator):
                         settings.closed_main_loop or main_is_closed
                     ),
                 )
-                room_meshes = [
-                    build_chamber_volume_mesh(
-                        center=center,
-                        width=width,
-                        length=length,
-                        height=height,
-                        rotation=rotation,
-                        roughness=settings.roughness,
-                        seed=settings.seed + index * 1597,
-                        noise_scale=rock_noise_scale,
-                        shape_distortion=shape_distortion,
-                        floor_roughness=settings.floor_roughness,
-                        rock_sharpness=settings.rock_sharpness,
-                    )
-                    for index, (
+                room_meshes = []
+                for index, room_guide in enumerate(room_guides):
+                    (
                         center,
                         width,
                         length,
@@ -185,9 +233,27 @@ class CAVECRAFTER_OT_generate(bpy.types.Operator):
                         rotation,
                         rock_noise_scale,
                         shape_distortion,
+                    ) = room_guide
+                    room_meshes.append(
+                        build_chamber_volume_mesh(
+                            center=center,
+                            width=width,
+                            length=length,
+                            height=height,
+                            rotation=rotation,
+                            roughness=settings.roughness,
+                            seed=settings.seed + index * 1597,
+                            noise_scale=rock_noise_scale,
+                            shape_distortion=shape_distortion,
+                            floor_roughness=settings.floor_roughness,
+                            rock_sharpness=settings.rock_sharpness,
+                            noise_fade_points=_room_connection_fade_points(
+                                paths,
+                                room_guide,
+                                settings.tunnel_width,
+                            ),
+                        )
                     )
-                    in enumerate(room_guides)
-                ]
             else:
                 paths = generate_cave_paths(
                     segments=settings.segments,

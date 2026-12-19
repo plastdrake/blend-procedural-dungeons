@@ -11,6 +11,11 @@ import bpy
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT.parent))
 addon = importlib.import_module(PROJECT_ROOT.name)
+operator_module = importlib.import_module(
+    PROJECT_ROOT.name + ".cave_operators"
+)
+guide_module = importlib.import_module(PROJECT_ROOT.name + ".cave_guides")
+path_module = importlib.import_module(PROJECT_ROOT.name + ".cave_paths")
 
 
 def require(condition, message):
@@ -51,6 +56,31 @@ try:
     require(
         bpy.ops.mesh.cavecrafter_add_guide(guide_kind="branch") == {"FINISHED"},
         "Branch guide creation failed.",
+    )
+
+    (
+        main_points,
+        main_is_closed,
+        secondary_guides,
+        chamber_guides,
+        room_guides,
+    ) = guide_module._read_cave_guides(scene)
+    paths = path_module.build_guided_cave_paths(
+        main_points=main_points,
+        secondary_guides=secondary_guides,
+        chamber_guides=chamber_guides,
+        tunnel_width=settings.tunnel_width,
+        max_slope_degrees=settings.max_slope,
+        closed_main_loop=settings.closed_main_loop or main_is_closed,
+    )
+    fade_points = operator_module._room_connection_fade_points(
+        paths,
+        room_guides[0],
+        settings.tunnel_width,
+    )
+    require(
+        len(fade_points) >= 2,
+        "The room openings did not receive rock-relief fade points.",
     )
 
     require(

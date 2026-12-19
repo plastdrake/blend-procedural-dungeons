@@ -2,7 +2,7 @@
 
 import math
 import random
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
 if __package__:
     from .cave_domain import CavePath, Face, Vector3
@@ -38,11 +38,16 @@ def build_chamber_volume_mesh(
     shape_distortion: float = 0.0,
     floor_roughness: float = 0.35,
     rock_sharpness: float = 1.0,
+    noise_fade_points: Optional[List[Tuple[Vector3, float]]] = None,
 ) -> Tuple[List[Vector3], List[Face]]:
     if width <= 0.0 or length <= 0.0 or height <= 0.0:
         raise ValueError("Chamber width, length, and height must be positive.")
     if noise_scale <= 0.0:
         raise ValueError("Room noise scale must be positive.")
+    if noise_fade_points is None:
+        noise_fade_points = []
+    elif any(radius <= 0.0 for _, radius in noise_fade_points):
+        raise ValueError("Room connection fade radii must be positive.")
     if not MIN_ROCK_SHARPNESS <= rock_sharpness <= MAX_ROCK_SHARPNESS:
         raise ValueError(
             f"Rock sharpness must be between {MIN_ROCK_SHARPNESS} and "
@@ -170,20 +175,30 @@ def build_chamber_volume_mesh(
             if sphere_point[2] < 0.0
             else 0.0
         )
+        connection_blend = 1.0
+        for connection_center, fade_radius in noise_fade_points:
+            connection_blend = min(
+                connection_blend,
+                smoothstep(
+                    0.0,
+                    fade_radius,
+                    math.dist(world_point, connection_center),
+                ),
+            )
         normalized_radius = max(
             abs(point[axis] / half_dimensions[axis])
             for axis in range(3)
         )
         displacement = 0.0
-        if displacement_limit > 0.0:
+        if displacement_limit > 0.0 and connection_blend > 0.0:
             displacement += rock_field.sample(*world_point) * displacement_limit
-        if shape_displacement_limit > 0.0:
+        if shape_displacement_limit > 0.0 and connection_blend > 0.0:
             displacement += (
                 shape_noise(*world_point)
                 * shape_displacement_limit
                 * max(0.0, 1.0 - normalized_radius ** 8)
             )
-        displacement *= 1.0 - floor_blend
+        displacement *= connection_blend * (1.0 - floor_blend)
         if any(
             abs(point[axis]) >= half_dimensions[axis] * 0.999
             for axis in range(3)
@@ -201,7 +216,7 @@ def build_chamber_volume_mesh(
         ]
         if floor_blend > 0.0:
             floor_height = -half_height
-            if floor_roughness > 0.0:
+            if floor_roughness > 0.0 and connection_blend > 0.0:
                 floor_noise = (
                     0.8 * shape_noise(*world_point)
                     + 0.2 * rock_field.sample(*world_point)
@@ -210,6 +225,7 @@ def build_chamber_volume_mesh(
                     floor_relief
                     * floor_roughness
                     * (1.0 + floor_noise)
+                    * connection_blend
                 )
             if (
                 abs(sphere_point[0]) < 1e-8

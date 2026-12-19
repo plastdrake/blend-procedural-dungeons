@@ -284,6 +284,52 @@ class CaveGeometryTests(unittest.TestCase):
         )
         self.assertGreater(len(fine_vertices), len(broad_vertices))
 
+    def test_chamber_noise_fades_at_tunnel_connections(self):
+        smooth_vertices, _ = build_chamber_volume_mesh(
+            center=(0.0, 0.0, 0.0),
+            width=4.0,
+            length=4.0,
+            height=4.0,
+            roughness=0.0,
+            floor_roughness=0.0,
+        )
+        with mock.patch.object(RockNoiseField, "sample", return_value=1.0):
+            rocky_vertices, _ = build_chamber_volume_mesh(
+                center=(0.0, 0.0, 0.0),
+                width=4.0,
+                length=4.0,
+                height=4.0,
+                roughness=1.0,
+                floor_roughness=0.0,
+            )
+            faded_vertices, _ = build_chamber_volume_mesh(
+                center=(0.0, 0.0, 0.0),
+                width=4.0,
+                length=4.0,
+                height=4.0,
+                roughness=1.0,
+                floor_roughness=0.0,
+                noise_fade_points=[((2.0, 0.0, 0.0), 1.0)],
+            )
+
+        connection_index = min(
+            range(len(smooth_vertices)),
+            key=lambda index: math.dist(
+                smooth_vertices[index],
+                (1.9, 0.5, 0.0),
+            ),
+        )
+        self.assertGreater(
+            math.dist(
+                smooth_vertices[connection_index],
+                rocky_vertices[connection_index],
+            ),
+            math.dist(
+                smooth_vertices[connection_index],
+                faded_vertices[connection_index],
+            ),
+        )
+
     def test_smooth_geometry_skips_rock_noise_sampling(self):
         stations = [
             Station(float(index), 0.0, 0.0, 1.0)
@@ -1033,7 +1079,14 @@ class CaveGeometryTests(unittest.TestCase):
         rocky_vertices, rocky_faces = build_cave_system_mesh(
             paths, 4.0, 3.0, 1.0, 1, floor_roughness=0.0
         )
-        self.assertGreater(len(rocky_vertices), len(vertices))
+        self.assertEqual(len(rocky_vertices), len(vertices))
+        self.assertGreater(
+            max(
+                math.dist(smooth, rocky)
+                for smooth, rocky in zip(vertices, rocky_vertices)
+            ),
+            0.01,
+        )
         rocky_edge_counts = {}
         for face in rocky_faces:
             for index, first in enumerate(face):
@@ -1382,6 +1435,10 @@ class CaveGeometryTests(unittest.TestCase):
             tunnel_width=4.0,
         )
         vertices, faces = build_cave_system_mesh(paths, 4.0, 3.0, 0.35, 29)
+        smooth_vertices, _ = build_cave_system_mesh(
+            paths, 4.0, 3.0, 0.0, 29
+        )
+        self.assertEqual(len(vertices), len(smooth_vertices))
         main_anchor_segments = [
             station_index // SAMPLES_PER_SEGMENT
             for station_index, _ in paths[0].openings
