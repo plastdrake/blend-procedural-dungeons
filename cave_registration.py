@@ -65,8 +65,8 @@ def register():
     bpy.types.Object.cavecrafter_shape_distortion = FloatProperty(
         name="Shape Distortion",
         description=(
-            "Make the room's outline rounder and more irregular without "
-            "changing its bounds"
+            "Increase visible room-surface irregularity without changing "
+            "the room outline or dimensions"
         ),
         default=0.4,
         min=0.0,

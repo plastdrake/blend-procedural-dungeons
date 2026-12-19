@@ -182,71 +182,217 @@ def _smooth_connection_regions(mesh, centers, radius):
     mesh.update()
 
 
-def _room_connection_fade_points(paths, room_guide, tunnel_width):
-    center, width, length, height, rotation, _, shape_distortion = room_guide
-    half_dimensions = (width * 0.5, length * 0.5, height * 0.5)
-    inverse_rotation = Quaternion(rotation).inverted()
-    exponent = 0.72 + 0.18 * max(0.0, min(shape_distortion, 1.0))
+def _create_rock_material(rock_sharpness):
+    material = bpy.data.materials.new("Cave Rock")
+    material.diffuse_color = (0.18, 0.16, 0.13, 1.0)
+    material.roughness = 0.92
+    material.use_nodes = True
+    nodes = material.node_tree.nodes
+    nodes.clear()
 
-    def boundary_distance(position):
-        local = inverse_rotation @ (Vector(position) - Vector(center))
-        return sum(
-            abs(local[axis] / half_dimensions[axis]) ** (2.0 / exponent)
-            for axis in range(3)
-        ) - 1.0
+    output = nodes.new("ShaderNodeOutputMaterial")
+    shader = nodes.new("ShaderNodeBsdfPrincipled")
+    shader.inputs["Base Color"].default_value = material.diffuse_color
+    shader.inputs["Roughness"].default_value = material.roughness
+    material.node_tree.links.new(
+        shader.outputs["BSDF"],
+        output.inputs["Surface"],
+    )
 
-    crossing_points = []
-    fade_radius = tunnel_width * 1.5
-    minimum_separation = tunnel_width * 0.25
+    geometry = nodes.new("ShaderNodeNewGeometry")
+    scale_attribute = nodes.new("ShaderNodeAttribute")
+    scale_attribute.attribute_name = "cave_rock_scale"
+    strength_attribute = nodes.new("ShaderNodeAttribute")
+    strength_attribute.attribute_name = "cave_rock_strength"
+    inverse_scale = nodes.new("ShaderNodeMath")
+    inverse_scale.operation = "DIVIDE"
+    inverse_scale.inputs[0].default_value = 1.0
+    material.node_tree.links.new(
+        scale_attribute.outputs["Fac"],
+        inverse_scale.inputs[1],
+    )
+    scaled_position = nodes.new("ShaderNodeVectorMath")
+    scaled_position.operation = "SCALE"
+    material.node_tree.links.new(
+        geometry.outputs["Position"],
+        scaled_position.inputs[0],
+    )
+    material.node_tree.links.new(
+        inverse_scale.outputs[0],
+        scaled_position.inputs["Scale"],
+    )
+    broad_noise = nodes.new("ShaderNodeTexNoise")
+    broad_noise.inputs["Scale"].default_value = 0.8
+    broad_noise.inputs["Detail"].default_value = 4.0
+    broad_noise.inputs["Roughness"].default_value = min(
+        0.9,
+        0.5 + rock_sharpness * 0.1,
+    )
+    fine_noise = nodes.new("ShaderNodeTexNoise")
+    fine_noise.inputs["Scale"].default_value = 3.2
+    fine_noise.inputs["Detail"].default_value = 3.0
+    fine_noise.inputs["Roughness"].default_value = min(
+        0.9,
+        0.5 + rock_sharpness * 0.1,
+    )
+    links = material.node_tree.links
+    links.new(scaled_position.outputs["Vector"], broad_noise.inputs["Vector"])
+    links.new(scaled_position.outputs["Vector"], fine_noise.inputs["Vector"])
+
+    color_ramp = nodes.new("ShaderNodeValToRGB")
+    color_ramp.color_ramp.elements[0].color = (0.07, 0.06, 0.05, 1.0)
+    color_ramp.color_ramp.elements[1].color = (0.25, 0.22, 0.18, 1.0)
+    links.new(broad_noise.outputs["Fac"], color_ramp.inputs["Fac"])
+    color_mix = nodes.new("ShaderNodeMixRGB")
+    color_mix.inputs["Color1"].default_value = material.diffuse_color
+    links.new(strength_attribute.outputs["Fac"], color_mix.inputs["Fac"])
+    links.new(color_ramp.outputs["Color"], color_mix.inputs["Color2"])
+    links.new(color_mix.outputs["Color"], shader.inputs["Base Color"])
+
+    bump = nodes.new("ShaderNodeBump")
+    bump_strength = nodes.new("ShaderNodeMath")
+    bump_strength.operation = "MULTIPLY"
+    bump_strength.inputs[1].default_value = 0.8
+    links.new(
+        strength_attribute.outputs["Fac"],
+        bump_strength.inputs[0],
+    )
+    bump_distance = nodes.new("ShaderNodeMath")
+    bump_distance.operation = "MULTIPLY"
+    bump_distance.inputs[1].default_value = 0.12
+    scale_strength = nodes.new("ShaderNodeMath")
+    scale_strength.operation = "MULTIPLY"
+    links.new(scale_attribute.outputs["Fac"], scale_strength.inputs[0])
+    links.new(strength_attribute.outputs["Fac"], scale_strength.inputs[1])
+    links.new(scale_strength.outputs[0], bump_distance.inputs[0])
+    max_bump_distance = nodes.new("ShaderNodeMath")
+    max_bump_distance.operation = "MINIMUM"
+    max_bump_distance.inputs[1].default_value = 0.5
+    links.new(bump_distance.outputs[0], max_bump_distance.inputs[0])
+    links.new(bump_strength.outputs[0], bump.inputs["Strength"])
+    links.new(max_bump_distance.outputs[0], bump.inputs["Distance"])
+    links.new(fine_noise.outputs["Fac"], bump.inputs["Height"])
+    links.new(bump.outputs["Normal"], shader.inputs["Normal"])
+    return material
+
+
+def _smoothstep(edge0, edge1, value):
+    blend = max(0.0, min(1.0, (value - edge0) / (edge1 - edge0)))
+    return blend * blend * (3.0 - 2.0 * blend)
+
+
+def _room_relief_data(room_guide):
+    center, width, length, height, rotation, noise_scale, shape_distortion = (
+        room_guide
+    )
+    rotation_length = math.sqrt(
+        sum(component * component for component in rotation)
+    )
+    if rotation_length <= 1e-8:
+        raise ValueError("Chamber rotation must be a non-zero quaternion.")
+    quaternion = Quaternion(
+        tuple(component / rotation_length for component in rotation)
+    )
+    return {
+        "center": Vector(center),
+        "half_dimensions": (width * 0.5, length * 0.5, height * 0.5),
+        "inverse_rotation": quaternion.inverted(),
+        "scale": noise_scale,
+        "strength": max(0.0, min(shape_distortion, 1.0)),
+    }
+
+
+def _room_signed_distance(position, room):
+    local = room["inverse_rotation"] @ (
+        Vector(position) - room["center"]
+    )
+    half_dimensions = room["half_dimensions"]
+    power = 2.0 / 0.72
+    normalized = tuple(
+        local[axis] / half_dimensions[axis]
+        for axis in range(3)
+    )
+    level = sum(abs(value) ** power for value in normalized)
+    gradient = tuple(
+        power
+        * abs(normalized[axis]) ** (power - 1.0)
+        / half_dimensions[axis]
+        for axis in range(3)
+    )
+    gradient_length = math.sqrt(sum(value * value for value in gradient))
+    if gradient_length <= 1e-8:
+        return -min(half_dimensions)
+    return (level - 1.0) / gradient_length
+
+
+def _room_portal_fade_stations(paths, rooms, tunnel_width):
+    room_data = [_room_relief_data(room) for room in rooms]
+    stations_by_path = [set() for _ in paths]
+    fade_distance = tunnel_width * 0.75
     for path_index, path in enumerate(paths):
-        path_crossing_points = []
-        station_count = len(path.stations)
-        segment_count = station_count if path.closed else station_count - 1
-        for segment_index in range(segment_count):
-            start = Vector(path.stations[segment_index][:3])
-            end = Vector(path.stations[(segment_index + 1) % station_count][:3])
-            sample_step = min(half_dimensions) * 0.5
-            sample_count = max(
-                4,
-                math.ceil((end - start).length / sample_step),
-            )
-            previous_t = 0.0
-            previous_distance = boundary_distance(start)
-            for sample_index in range(1, sample_count + 1):
-                current_t = sample_index / sample_count
-                current = start.lerp(end, current_t)
-                current_distance = boundary_distance(current)
-                if abs(previous_distance) <= 1e-8:
-                    crossing_t = previous_t
-                elif abs(current_distance) <= 1e-8:
-                    crossing_t = current_t
-                elif previous_distance * current_distance < 0.0:
-                    blend = previous_distance / (
-                        previous_distance - current_distance
-                    )
-                    crossing_t = previous_t + (
-                        current_t - previous_t
-                    ) * blend
-                else:
-                    crossing_t = None
-                if crossing_t is not None:
-                    crossing = start.lerp(end, crossing_t)
-                    if all(
-                        (crossing - Vector(existing)).length
-                        >= minimum_separation
-                        for existing in path_crossing_points
-                    ):
-                        path_crossing_points.append(tuple(crossing))
-                previous_t = current_t
-                previous_distance = current_distance
-        crossing_points.extend(
-            (path_index, point) for point in path_crossing_points
-        )
+        for station_index, station in enumerate(path.stations):
+            if any(
+                abs(_room_signed_distance(station[:3], room)) <= fade_distance
+                for room in room_data
+            ):
+                stations_by_path[path_index].add(station_index)
+    return [sorted(stations) for stations in stations_by_path]
 
-    return [
-        (path_index, point, fade_radius)
-        for path_index, point in crossing_points
-    ]
+
+def _apply_rock_material_attributes(
+    mesh,
+    room_guides,
+    rock_scale,
+    roughness,
+    merge_resolution,
+):
+    room_data = [_room_relief_data(room) for room in room_guides]
+    scale_attribute = mesh.attributes.get("cave_rock_scale")
+    if scale_attribute is not None:
+        mesh.attributes.remove(scale_attribute)
+    strength_attribute = mesh.attributes.get("cave_rock_strength")
+    if strength_attribute is not None:
+        mesh.attributes.remove(strength_attribute)
+    scale_attribute = mesh.attributes.new(
+        "cave_rock_scale",
+        type="FLOAT",
+        domain="POINT",
+    )
+    strength_attribute = mesh.attributes.new(
+        "cave_rock_strength",
+        type="FLOAT",
+        domain="POINT",
+    )
+    influence_radius = max(merge_resolution * 4.0, 1.0)
+    for vertex in mesh.vertices:
+        weights = []
+        for room in room_data:
+            distance = abs(_room_signed_distance(vertex.co, room))
+            weight = 1.0 - _smoothstep(0.0, influence_radius, distance)
+            if weight > 1e-4:
+                weights.append((room, weight))
+        total_weight = min(1.0, sum(weight for _, weight in weights))
+        if weights:
+            weight_sum = sum(weight for _, weight in weights)
+            room_scale = sum(
+                room["scale"] * weight for room, weight in weights
+            ) / weight_sum
+            room_strength = sum(
+                min(1.0, roughness * (0.5 + room["strength"])) * weight
+                for room, weight in weights
+            ) / weight_sum
+            scale_attribute.data[vertex.index].value = (
+                rock_scale * (1.0 - total_weight)
+                + room_scale * total_weight
+            )
+            strength_attribute.data[vertex.index].value = (
+                roughness * (1.0 - total_weight)
+                + room_strength * total_weight
+            )
+        else:
+            scale_attribute.data[vertex.index].value = rock_scale
+            strength_attribute.data[vertex.index].value = roughness
+    mesh.update()
 
 
 class CAVECRAFTER_OT_generate(bpy.types.Operator):
@@ -278,7 +424,6 @@ class CAVECRAFTER_OT_generate(bpy.types.Operator):
                     ),
                 )
                 room_meshes = []
-                room_connection_fade_stations = [set() for _ in paths]
                 for index, room_guide in enumerate(room_guides):
                     (
                         center,
@@ -287,25 +432,8 @@ class CAVECRAFTER_OT_generate(bpy.types.Operator):
                         height,
                         rotation,
                         rock_noise_scale,
-                        shape_distortion,
+                        _,
                     ) = room_guide
-                    connection_fade_points = _room_connection_fade_points(
-                        paths,
-                        room_guide,
-                        settings.tunnel_width,
-                    )
-                    for path_index, point, _ in connection_fade_points:
-                        connection_centers.append(point)
-                        nearest_station = min(
-                            range(len(paths[path_index].stations)),
-                            key=lambda station_index: math.dist(
-                                paths[path_index].stations[station_index][:3],
-                                point,
-                            ),
-                        )
-                        room_connection_fade_stations[path_index].add(
-                            nearest_station
-                        )
                     room_meshes.append(
                         build_chamber_volume_mesh(
                             center=center,
@@ -313,18 +441,19 @@ class CAVECRAFTER_OT_generate(bpy.types.Operator):
                             length=length,
                             height=height,
                             rotation=rotation,
-                            roughness=settings.roughness,
+                            roughness=0.0,
                             seed=settings.seed + index * 1597,
                             noise_scale=rock_noise_scale,
-                            shape_distortion=shape_distortion,
+                            shape_distortion=0.0,
                             floor_roughness=settings.floor_roughness,
                             rock_sharpness=settings.rock_sharpness,
-                            noise_fade_points=[
-                                (point, radius)
-                                for _, point, radius in connection_fade_points
-                            ],
                         )
                     )
+                room_connection_fade_stations = _room_portal_fade_stations(
+                    paths,
+                    room_guides,
+                    settings.tunnel_width,
+                )
             else:
                 paths = generate_cave_paths(
                     segments=settings.segments,
@@ -347,6 +476,7 @@ class CAVECRAFTER_OT_generate(bpy.types.Operator):
                     closed_main_loop=settings.closed_main_loop,
                 )
                 room_meshes = []
+                room_guides = []
                 room_connection_fade_stations = None
             for path_index, path in enumerate(paths):
                 for main_station_index, own_station_index in path.attachments:
@@ -378,7 +508,7 @@ class CAVECRAFTER_OT_generate(bpy.types.Operator):
                 paths=paths,
                 tunnel_width=settings.tunnel_width,
                 tunnel_height=settings.tunnel_height,
-                roughness=settings.roughness,
+                roughness=0.0,
                 seed=settings.seed,
                 floor_roughness=settings.floor_roughness,
                 rock_scale=settings.rock_noise_scale,
@@ -387,14 +517,7 @@ class CAVECRAFTER_OT_generate(bpy.types.Operator):
                     settings.corridor_distortion_scale
                 ),
                 rock_sharpness=settings.rock_sharpness,
-                relief_fade_stations=(
-                    [
-                        sorted(stations)
-                        for stations in room_connection_fade_stations
-                    ]
-                    if room_connection_fade_stations is not None
-                    else None
-                ),
+                relief_fade_stations=room_connection_fade_stations,
             )
             entrances = cap_cave_entrances(
                 vertices,
@@ -425,14 +548,9 @@ class CAVECRAFTER_OT_generate(bpy.types.Operator):
         for polygon in mesh.polygons:
             polygon.use_smooth = True
 
-        material = bpy.data.materials.new("Cave Rock")
-        material.diffuse_color = (0.18, 0.16, 0.13, 1.0)
-        material.roughness = 0.92
-        if material.use_nodes:
-            shader = material.node_tree.nodes.get("Principled BSDF")
-            if shader:
-                shader.inputs["Base Color"].default_value = material.diffuse_color
-                shader.inputs["Roughness"].default_value = material.roughness
+        material = _create_rock_material(
+            settings.rock_sharpness,
+        )
         mesh.materials.append(material)
 
         collection = bpy.data.collections.new("Cave System")
@@ -463,6 +581,13 @@ class CAVECRAFTER_OT_generate(bpy.types.Operator):
                 cave_object,
                 entrances,
                 settings.merge_resolution,
+            )
+            _apply_rock_material_attributes(
+                mesh=mesh,
+                room_guides=room_guides,
+                rock_scale=settings.rock_noise_scale,
+                roughness=settings.roughness,
+                merge_resolution=settings.merge_resolution,
             )
             _smooth_connection_regions(
                 mesh,

@@ -58,15 +58,16 @@ blender --command extension build
 - **Vertical Relief** lets the route rise and descend around its starting
   elevation. **Maximum Slope** limits the route grade; higher settings create
   steep, difficult climbs.
-- **Rockiness** controls irregular, multi-scale relief and fractured surface
-  detail on the walls, ceiling, passage joins, and room volumes. Set it to zero
-  for smooth surfaces or raise it for stronger relief.
+- **Rockiness** controls multi-scale rock color and bump detail on walls,
+  ceilings, passage joins, and room volumes. This surface detail is shader-based
+  so it does not fold the merged cave geometry; view it in Material Preview or
+  a render. Set it to zero for smooth shading or raise it for stronger detail.
 - **Rock Noise Scale** sets the shared world-space size of rock features on
   tunnel and room walls. Increase it for broader features in large rooms;
-  matching values use the same world-space scale regardless of room dimensions.
-- **Rockiness Sharpness** softens or crisps the rock faces and fractures while
-  keeping displacement bounded. Lower values create softer transitions;
-  higher values make stone edges and seams more defined.
+  each room's own scale blends into the shared tunnel scale at its boundary.
+- **Rockiness Sharpness** changes the texture's fine detail and contrast.
+  Lower values create softer transitions; higher values make the rock texture
+  crisper.
 - **Corridor Distortion** controls the amount of outward-only irregularity on
   passage walls and ceilings, creating localized bulges that can affect one
   side more than the rest of the corridor. **Distortion Scale** controls the
@@ -107,8 +108,8 @@ blender --command extension build
    make the spline cross and exit the volume, or add another spline there.
    Each room volume also has its own **Rock Noise Scale** and **Shape
    Distortion** controls. The noise scale controls physical rock feature size
-   independently of room dimensions; shape distortion adds organic
-   irregularity at that feature scale without changing the room's specified
+   independently of room dimensions; shape distortion increases visible
+   surface irregularity without changing the room outline or specified
    dimensions.
 6. Transverse crossings and near-contacts where tunnel envelopes overlap are
    connected automatically; chamber volumes can also join nearby passages,
