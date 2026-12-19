@@ -55,15 +55,15 @@ blender --command extension build
   control chamber sizes independently and blend them gradually into the route.
 - **Vertical Relief** lets the route rise and descend around its starting
   elevation. **Maximum Slope** limits the grade to keep floors walkable.
-- **Rockiness** controls irregular stone lobes and recessed seams on the walls,
-  ceiling, passage joins, and room volumes. Set it to zero for smooth surfaces
-  or raise it for stronger relief.
+- **Rockiness** controls chunky, angular stone faces, narrow fractures, and
+  fine surface chips on the walls, ceiling, passage joins, and room volumes.
+  Set it to zero for smooth surfaces or raise it for stronger relief.
 - **Rock Noise Scale** sets the shared world-space size of rock features on
   tunnel and room walls. Matching values use the same noise field scale,
   regardless of room dimensions.
-- **Rockiness Sharpness** rounds or crisps the noise profile while keeping its
-  displacement bounded. Lower values create softer rock transitions; higher
-  values make peaks and seams more defined.
+- **Rockiness Sharpness** softens or crisps the rock faces and fractures while
+  keeping displacement bounded. Lower values create softer transitions;
+  higher values make stone edges and seams more defined.
 - **Corridor Distortion** controls the amount of outward-only irregularity on
   passage walls and ceilings. **Distortion Scale** independently sets the
   approximate bulge size in world units; for example, 8 creates features about

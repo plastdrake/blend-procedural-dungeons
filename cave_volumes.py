@@ -105,16 +105,16 @@ def build_chamber_volume_mesh(
         )
 
     floor_relief = min(0.06, min(width, length) * 0.01)
-    target_edge_length = min(0.3, feature_size / 5.0)
+    target_edge_length = min(0.2, feature_size / 10.0)
     subdivisions = max(
         24,
         min(
-            128,
+            192,
             math.ceil(max(width, length, height) / target_edge_length),
         ),
     )
     if subdivisions % 2:
-        subdivisions = min(128, subdivisions + 1)
+        subdivisions = min(192, subdivisions + 1)
     vertices = []
     faces = []
     vertex_indices = {}

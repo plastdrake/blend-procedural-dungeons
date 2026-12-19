@@ -85,6 +85,13 @@ try:
             all(face.calc_area() > 1e-8 for face in bm.faces),
             "The merged room contains degenerate faces.",
         )
+        if hasattr(cave.data, "set_sharp_from_angle"):
+            sharp_edges = cave.data.attributes.get("sharp_edge")
+            require(
+                sharp_edges is not None
+                and any(edge.value for edge in sharp_edges.data),
+                "The merged room has no angle-marked rock facets.",
+            )
     finally:
         bm.free()
 finally:

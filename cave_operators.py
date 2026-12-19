@@ -1,5 +1,7 @@
 """Cave generation operator and Blender mesh integration."""
 
+import math
+
 import bmesh
 import bpy
 from mathutils import Vector
@@ -291,6 +293,8 @@ class CAVECRAFTER_OT_generate(bpy.types.Operator):
                 settings.merge_resolution,
             )
             _recalculate_face_normals(mesh)
+            if hasattr(mesh, "set_sharp_from_angle"):
+                mesh.set_sharp_from_angle(angle=math.radians(55.0))
             for polygon in mesh.polygons:
                 polygon.use_smooth = True
         except (RuntimeError, ValueError) as error:
