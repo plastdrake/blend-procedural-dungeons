@@ -1,14 +1,28 @@
 """Shared world-space rock noise for cave passages and rooms."""
 
 import math
-import random
-from typing import Dict, Tuple
+from typing import Tuple
 
 
 ROCK_FEATURE_SIZE = 1.0
 ROCK_DISPLACEMENT_FRACTION = 0.6
 MIN_ROCK_SHARPNESS = 0.5
 MAX_ROCK_SHARPNESS = 2.0
+
+_GRADIENTS = (
+    (1.0, 1.0, 0.0),
+    (-1.0, 1.0, 0.0),
+    (1.0, -1.0, 0.0),
+    (-1.0, -1.0, 0.0),
+    (1.0, 0.0, 1.0),
+    (-1.0, 0.0, 1.0),
+    (1.0, 0.0, -1.0),
+    (-1.0, 0.0, -1.0),
+    (0.0, 1.0, 1.0),
+    (0.0, -1.0, 1.0),
+    (0.0, 1.0, -1.0),
+    (0.0, -1.0, -1.0),
+)
 
 
 class RockNoiseField:
@@ -22,97 +36,9 @@ class RockNoiseField:
         self.cell_size = ROCK_FEATURE_SIZE * scale
         self.seed = seed
         self.sharpness = sharpness
-        self._centers: Dict[Tuple[int, int, int], Tuple[float, float, float]] = {}
-
-    def _center(
-        self,
-        cell: Tuple[int, int, int],
-    ) -> Tuple[float, float, float]:
-        if cell not in self._centers:
-            cell_seed = (
-                self.seed
-                ^ (cell[0] * 73856093)
-                ^ (cell[1] * 19349663)
-                ^ (cell[2] * 83492791)
-            ) & 0xFFFFFFFF
-            rng = random.Random(cell_seed)
-            self._centers[cell] = tuple(
-                (cell[axis] + rng.uniform(0.1, 0.9)) * self.cell_size
-                for axis in range(3)
-            )
-        return self._centers[cell]
 
     @staticmethod
-    def _smoothstep(edge0: float, edge1: float, value: float) -> float:
-        blend = max(0.0, min(1.0, (value - edge0) / (edge1 - edge0)))
-        return blend * blend * (3.0 - 2.0 * blend)
-
-    def _sample_component(
-        self,
-        x: float,
-        y: float,
-        z: float,
-        face_start: float,
-        face_end: float,
-        seam_width: float,
-    ) -> float:
-        point = (x, y, z)
-        cell = tuple(
-            math.floor(coordinate / self.cell_size)
-            for coordinate in point
-        )
-        distances = []
-        for x_offset in (-1, 0, 1):
-            for y_offset in (-1, 0, 1):
-                for z_offset in (-1, 0, 1):
-                    neighbor_cell = (
-                        cell[0] + x_offset,
-                        cell[1] + y_offset,
-                        cell[2] + z_offset,
-                    )
-                    center = self._center(neighbor_cell)
-                    distances.append(
-                        (
-                            math.dist(point, center) / self.cell_size,
-                            neighbor_cell,
-                            center,
-                        )
-                    )
-        distances.sort(key=lambda candidate: candidate[0])
-        _, nearest_cell, nearest_center = distances[0]
-        cell_interior = distances[1][0] - distances[0][0]
-        face_blend = self._smoothstep(
-            face_start,
-            face_end,
-            cell_interior,
-        )
-        face_blend **= self.sharpness
-        face_height = 0.25 + 0.4 * (
-            self._hash_value(nearest_cell, self.seed ^ 0xA511E9B3) + 1.0
-        ) * 0.5
-        face_tilt = sum(
-            (point[axis] - nearest_center[axis])
-            / self.cell_size
-            * 0.32
-            * self._hash_value(
-                nearest_cell,
-                self.seed ^ (0x63D83595 + axis * 0x9E3779B9),
-            )
-            for axis in range(3)
-        )
-        face_height = max(0.15, min(0.8, face_height + face_tilt))
-        fracture_depth = 0.42 * (
-            1.0
-            - self._smoothstep(
-                0.0,
-                seam_width,
-                cell_interior,
-            )
-        )
-        return face_height * face_blend - fracture_depth
-
-    @staticmethod
-    def _hash_value(cell: Tuple[int, int, int], seed: int) -> float:
+    def _hash(cell: Tuple[int, int, int], seed: int) -> int:
         value = (
             seed
             ^ (cell[0] * 73856093)
@@ -121,54 +47,94 @@ class RockNoiseField:
         ) & 0xFFFFFFFF
         value = ((value ^ (value >> 16)) * 0x7FEB352D) & 0xFFFFFFFF
         value = ((value ^ (value >> 15)) * 0x846CA68B) & 0xFFFFFFFF
-        value ^= value >> 16
-        return 2.0 * value / 0xFFFFFFFF - 1.0
+        return value ^ (value >> 16)
 
-    def _detail_noise(self, x: float, y: float, z: float) -> float:
-        detail_size = self.cell_size * 0.42
-        coordinates = tuple(
-            coordinate / detail_size for coordinate in (x, y, z)
+    @staticmethod
+    def _fade(value: float) -> float:
+        return value * value * value * (
+            value * (value * 6.0 - 15.0) + 10.0
         )
-        cell = tuple(math.floor(coordinate) for coordinate in coordinates)
-        blend = tuple(
-            coordinates[axis] - cell[axis] for axis in range(3)
+
+    @staticmethod
+    def _lerp(first: float, second: float, blend: float) -> float:
+        return first + (second - first) * blend
+
+    def _gradient_noise(
+        self,
+        x: float,
+        y: float,
+        z: float,
+        seed_salt: int,
+    ) -> float:
+        point = (x, y, z)
+        cell = tuple(math.floor(coordinate) for coordinate in point)
+        fraction = tuple(
+            point[axis] - cell[axis] for axis in range(3)
         )
-        corners = [
-            [
-                self._hash_value(
-                    (
+        blend = tuple(self._fade(value) for value in fraction)
+        corners = [0.0] * 8
+        for x_offset in (0, 1):
+            for y_offset in (0, 1):
+                for z_offset in (0, 1):
+                    corner_cell = (
                         cell[0] + x_offset,
                         cell[1] + y_offset,
                         cell[2] + z_offset,
-                    ),
-                    self.seed ^ 0x9E3779B9,
-                )
-                for z_offset in (0, 1)
-            ]
-            for x_offset in (0, 1)
-            for y_offset in (0, 1)
-        ]
-        x_values = []
-        for x_index in range(2):
-            y_values = []
-            for y_index in range(2):
-                y_values.append(
-                    corners[x_index * 2 + y_index][0] * (1.0 - blend[2])
-                    + corners[x_index * 2 + y_index][1] * blend[2]
-                )
-            x_values.append(
-                y_values[0] * (1.0 - blend[1]) + y_values[1] * blend[1]
-            )
-        return x_values[0] * (1.0 - blend[0]) + x_values[1] * blend[0]
+                    )
+                    gradient_index = self._hash(
+                        corner_cell,
+                        self.seed ^ seed_salt,
+                    ) % len(_GRADIENTS)
+                    gradient = _GRADIENTS[gradient_index]
+                    offset = (
+                        fraction[0] - x_offset,
+                        fraction[1] - y_offset,
+                        fraction[2] - z_offset,
+                    )
+                    index = x_offset * 4 + y_offset * 2 + z_offset
+                    corners[index] = sum(
+                        gradient[axis] * offset[axis]
+                        for axis in range(3)
+                    )
+
+        y0z0 = self._lerp(corners[0], corners[4], blend[0])
+        y0z1 = self._lerp(corners[1], corners[5], blend[0])
+        y1z0 = self._lerp(corners[2], corners[6], blend[0])
+        y1z1 = self._lerp(corners[3], corners[7], blend[0])
+        lower = self._lerp(y0z0, y0z1, blend[2])
+        upper = self._lerp(y1z0, y1z1, blend[2])
+        return 1.6 * self._lerp(lower, upper, blend[1])
 
     def sample(self, x: float, y: float, z: float) -> float:
-        broad_rocks = self._sample_component(
-            x,
-            y,
-            z,
-            0.08,
-            0.2,
-            0.09,
+        coordinates = tuple(
+            coordinate / self.cell_size for coordinate in (x, y, z)
         )
-        chipped_detail = 0.22 * self._detail_noise(x, y, z)
-        return max(-0.42, min(0.9, broad_rocks + chipped_detail))
+        warp = tuple(
+            self._gradient_noise(
+                coordinates[0] * 0.65,
+                coordinates[1] * 0.65,
+                coordinates[2] * 0.65,
+                salt,
+            )
+            for salt in (0x68BC21EB, 0x02E5BE93, 0x967A889B)
+        )
+        warped = tuple(
+            coordinates[axis] + 0.28 * warp[axis]
+            for axis in range(3)
+        )
+        noise = (
+            0.58 * self._gradient_noise(*warped, 0xA511E9B3)
+            + 0.29
+            * self._gradient_noise(
+                *(coordinate * 2.1 for coordinate in warped),
+                0x63D83595,
+            )
+            + 0.13
+            * self._gradient_noise(
+                *(coordinate * 4.2 for coordinate in warped),
+                0x9E3779B9,
+            )
+        )
+        exponent = 0.75 + 0.55 * self.sharpness
+        shaped_noise = math.copysign(abs(noise) ** exponent, noise)
+        return max(-0.42, min(0.9, 1.2 * shaped_noise + 0.1))

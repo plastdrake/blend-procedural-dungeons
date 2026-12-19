@@ -350,24 +350,24 @@ class CaveGeometryTests(unittest.TestCase):
             0.05,
         )
 
-    def test_rock_cells_have_flat_faces_and_crisp_seams(self):
+    def test_rock_noise_has_seeded_multiscale_variation(self):
         field = RockNoiseField(scale=1.0, seed=41)
-        first_center = field._center((0, 0, 0))
-        second_center = field._center((1, 0, 0))
+        repeated_field = RockNoiseField(scale=1.0, seed=41)
+        values = [
+            field.sample(index * 0.1, 0.17, 0.37)
+            for index in range(31)
+        ]
 
-        def sample_between_centers(blend):
-            point = tuple(
-                first_center[axis] * (1.0 - blend)
-                + second_center[axis] * blend
-                for axis in range(3)
-            )
-            return field.sample(*point)
-
-        face_center = sample_between_centers(0.25)
-        face_edge = sample_between_centers(0.35)
-        self.assertLess(abs(face_center - face_edge), 0.1)
-        self.assertGreater(sample_between_centers(0.4), 0.0)
-        self.assertLess(sample_between_centers(0.48), 0.0)
+        self.assertGreater(max(values) - min(values), 0.5)
+        self.assertGreater(len(set(round(value, 3) for value in values)), 25)
+        self.assertTrue(all(-0.42 <= value <= 0.9 for value in values))
+        self.assertEqual(
+            values,
+            [
+                repeated_field.sample(index * 0.1, 0.17, 0.37)
+                for index in range(31)
+            ],
+        )
 
     def test_chamber_shape_distortion_changes_outline_not_bounds(self):
         regular_vertices, _ = build_chamber_volume_mesh(
