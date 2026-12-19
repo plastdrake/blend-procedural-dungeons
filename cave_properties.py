@@ -181,7 +181,7 @@ class CAVECRAFTER_PG_settings(bpy.types.PropertyGroup):
         name="Corridor Distortion",
         description=(
             "Adds localized, outward-only side bulges to corridors; higher "
-            "values strengthen them, and zero keeps the profile even"
+            "values create more bulges, while zero keeps the profile even"
         ),
         default=0.35,
         min=0.0,
@@ -191,7 +191,7 @@ class CAVECRAFTER_PG_settings(bpy.types.PropertyGroup):
         name="Distortion Scale",
         description=(
             "World-space size of distortion features; larger values create "
-            "broader bulges and increase their height up to 14 m"
+            "broader, taller bulges within the geometry safety limit"
         ),
         default=6.0,
         min=0.25,

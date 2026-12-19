@@ -426,7 +426,7 @@ class PublicCompatibilityTests(unittest.TestCase):
         )
         self.assertEqual(
             _fingerprint([vertex_values, faces]),
-            "d69e50f414f8868fe0e80f187d4c3a0f7b20d9523f88cf0fcaf666fd3a3bfe13",
+            "050f4cf606b3194e9acb75d4655119cf8c91542499f3e7d6083dc6dc14306f03",
         )
 
     def test_validation_errors_keep_their_messages(self):

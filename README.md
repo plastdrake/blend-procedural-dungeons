@@ -70,12 +70,12 @@ blender --command extension build
 - **Corridor Distortion** controls the amount of outward-only irregularity on
   passage walls and ceilings, creating localized bulges that can affect one
   side more than the rest of the corridor. **Distortion Scale** controls the
-  world-space size of the features: larger values create broader bulges and
-  increase their height up to 14 units, while smaller values create tighter,
-  subtler ones. The side-to-side features stay narrower so they do not inflate
-  the whole tunnel like a balloon. Amounts above 1 create stronger
-  protrusions, up to 5, while the bulge height remains bounded. Set distortion
-  to zero for a consistent corridor profile.
+  world-space size of the features: larger values create broader, taller
+  bulges within the geometry safety limit, while smaller values create
+  tighter, subtler ones. Higher distortion amounts create bulges in more
+  places; their height remains bounded to prevent folds. The side-to-side
+  features stay narrower so they do not inflate the whole tunnel like a
+  balloon. Set distortion to zero for a consistent corridor profile.
 - **Floor Unevenness** adds subtle, adjustable relief across the walking
   surface and room floors, separately from the wall and ceiling rock detail.
 - **Turn Angle** controls how sharply the route can change direction.

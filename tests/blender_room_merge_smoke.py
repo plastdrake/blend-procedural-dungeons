@@ -6,6 +6,7 @@ from pathlib import Path
 
 import bmesh
 import bpy
+from mathutils.bvhtree import BVHTree
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -97,6 +98,16 @@ try:
     try:
         bm.from_mesh(cave.data)
         bm.normal_update()
+        bm.faces.ensure_lookup_table()
+        tree = BVHTree.FromBMesh(bm)
+        overlapping_faces = [
+            (first, second)
+            for first, second in tree.overlap(tree)
+            if first < second
+            and not set(bm.faces[first].verts).intersection(
+                bm.faces[second].verts
+            )
+        ]
         interior_nonmanifold_edges = [
             edge
             for edge in bm.edges
@@ -114,6 +125,10 @@ try:
         require(
             not inconsistent_edges,
             "The merged room contains inconsistently wound faces.",
+        )
+        require(
+            not overlapping_faces,
+            "The merged cave has intersecting nonadjacent faces.",
         )
         remaining_vertices = set(bm.verts)
         component_count = 0

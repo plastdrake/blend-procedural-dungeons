@@ -788,29 +788,37 @@ class CaveGeometryTests(unittest.TestCase):
             corridor_distortion=5.0,
         )
 
+        ring_size = ARCH_SEGMENTS + 2 * WALL_SEGMENTS + FLOOR_SEGMENTS
+        wall_profile_size = ARCH_SEGMENTS + 2 * WALL_SEGMENTS
+
+        def affected_wall_vertices(vertices):
+            return sum(
+                math.dist(
+                    regular[
+                        station_index * ring_size + profile_index
+                    ],
+                    vertices[station_index * ring_size + profile_index],
+                )
+                > 0.02
+                for station_index in range(len(stations))
+                for profile_index in range(wall_profile_size)
+            )
+
         self.assertGreater(
-            max(
-                math.dist(one, two)
-                for one, two in zip(amount_one, amount_two)
-            ),
-            0.2,
+            affected_wall_vertices(amount_five),
+            affected_wall_vertices(amount_one),
         )
         self.assertGreater(
-            max(
-                math.dist(two, five)
-                for two, five in zip(amount_two, amount_five)
-            ),
-            0.5,
+            affected_wall_vertices(amount_two),
+            affected_wall_vertices(amount_one),
         )
         self.assertLessEqual(
             max(
                 math.dist(base, distorted)
                 for base, distorted in zip(regular, amount_five)
             ),
-            3.0 + 1e-6,
+            1.0 + 1e-6,
         )
-        ring_size = ARCH_SEGMENTS + 2 * WALL_SEGMENTS + FLOOR_SEGMENTS
-        wall_profile_size = ARCH_SEGMENTS + 2 * WALL_SEGMENTS
         station_bulges = [
             [
                 math.dist(
@@ -828,7 +836,7 @@ class CaveGeometryTests(unittest.TestCase):
             key=max,
         )
         largest_bulge = max(strongest_local_bulge)
-        self.assertGreater(largest_bulge, 1.0)
+        self.assertGreater(largest_bulge, 0.5)
         self.assertLess(
             sum(
                 displacement > largest_bulge * 0.75
@@ -842,7 +850,7 @@ class CaveGeometryTests(unittest.TestCase):
         )
         self.assertGreater(
             largest_bulge,
-            smaller_scale_bulge + 0.4,
+            smaller_scale_bulge + 0.25,
         )
 
     def test_corridor_distortion_scale_broadens_longitudinal_features(self):

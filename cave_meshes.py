@@ -157,7 +157,8 @@ def build_cave_mesh(
             f"{MAX_ROCK_SHARPNESS}."
         )
     corridor_distortion = min(corridor_distortion, 5.0)
-    maximum_bulge_fraction = min(corridor_distortion * 0.3, 0.9)
+    distortion_strength = min(corridor_distortion, 1.0)
+    maximum_bulge_fraction = distortion_strength * 0.3
 
     half_width = tunnel_width * 0.5
     shoulder_height = tunnel_height * PORTAL_HEIGHT_SCALE
@@ -341,6 +342,9 @@ def build_cave_mesh(
         corridor_distortion_scale / 14.0,
     )
     distortion_scale_strength = normalized_distortion_scale
+    distortion_coverage_threshold = (
+        0.5 - min(1.0, corridor_distortion / 5.0)
+    )
 
     def make_distance_noise_field(station_spacing: float, profile_spacing: float):
         station_cells = max(1, round(route_length / station_spacing))
@@ -452,6 +456,31 @@ def build_cave_mesh(
             blend = min(1.0, distance / (SAMPLES_PER_SEGMENT * 1.5))
             blend = blend * blend * (3.0 - 2.0 * blend)
             portal_blend = min(portal_blend, blend)
+        end_blend = 1.0
+        if not closed:
+            for end_index in (0, len(stations) - 1):
+                distance = abs(station_index - end_index)
+                blend = min(1.0, distance / (SAMPLES_PER_SEGMENT * 3.0))
+                blend = blend * blend * (3.0 - 2.0 * blend)
+                end_blend = min(end_blend, blend)
+        surface_detail_blend = portal_blend * end_blend
+        distortion_blend = 1.0
+        distortion_fade_radius = SAMPLES_PER_SEGMENT * 3.0
+        for portal_index in portal_stations or []:
+            distance = abs(station_index - portal_index)
+            if closed:
+                distance = min(distance, len(stations) - distance)
+            blend = min(1.0, distance / distortion_fade_radius)
+            blend = blend * blend * (3.0 - 2.0 * blend)
+            distortion_blend = min(distortion_blend, blend)
+        if not closed:
+            for end_index in (0, len(stations) - 1):
+                blend = min(
+                    1.0,
+                    abs(station_index - end_index) / distortion_fade_radius,
+                )
+                blend = blend * blend * (3.0 - 2.0 * blend)
+                distortion_blend = min(distortion_blend, blend)
 
         for profile_index, (local_x, local_z) in enumerate(profile):
             portal_x, portal_z = portal_profile[profile_index]
@@ -477,7 +506,7 @@ def build_cave_mesh(
                         * min(half_width, tunnel_height)
                         * 0.06
                         * station_scale
-                        * portal_blend
+                        * surface_detail_blend
                         * floor_factor
                     )
                     scaled_z += floor_displacement
@@ -498,12 +527,12 @@ def build_cave_mesh(
                 )
                 rock_noise = (
                     rock_field.sample(*surface_position)
-                    if roughness != 0.0 and portal_blend > 0.0
+                    if roughness != 0.0 and surface_detail_blend > 0.0
                     else 0.0
                 )
                 displacement = (
                     rock_noise
-                    * portal_blend
+                    * surface_detail_blend
                     * floor_relief_blend
                     * (0.65 if station_index in opening_noise_stations else 1.0)
                     * roughness
@@ -521,34 +550,35 @@ def build_cave_mesh(
                 scaled_z += displacement * normal_z
                 bump_noise = 0.0
                 if corridor_shape_noise is not None:
-                    bump_noise = max(
+                    distortion_noise = corridor_shape_noise(
+                        station_distances[station_index],
+                        profile_distances[profile_index],
+                    )
+                    coverage = max(
                         0.0,
-                        (
-                            corridor_shape_noise(
-                                station_distances[station_index],
-                                profile_distances[profile_index],
-                            )
-                            - 0.5
-                        )
-                        / 0.5
-                    ) ** 2
+                        min(
+                            1.0,
+                            (distortion_noise - distortion_coverage_threshold)
+                            / (1.0 - distortion_coverage_threshold),
+                        ),
+                    )
+                    bump_noise = coverage**2
                 outward_bump = min(
                     bump_noise
-                    * corridor_distortion
+                    * distortion_strength
                     * min(half_width, tunnel_height)
                     * 0.6
                     * station_scale
                     * floor_relief_blend
-                    * portal_blend,
+                    * distortion_blend,
                     min(
                         min(half_width, tunnel_height)
                         * maximum_bulge_fraction,
-                        effective_profile_distortion_scale * 0.5,
+                        effective_profile_distortion_scale * 0.3,
                         effective_distortion_scale * 0.15,
                     )
                     * distortion_scale_strength
-                    * station_scale
-                    * portal_blend,
+                    * distortion_blend,
                 )
                 scaled_x += outward_bump * normal_x
                 scaled_z += outward_bump * normal_z
