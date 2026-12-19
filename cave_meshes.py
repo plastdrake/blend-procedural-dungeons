@@ -232,28 +232,26 @@ def build_cave_mesh(
             max(station.scale, station.height_scale)
             for station in stations
         )
-        minimum_distortion_scale = max(
-            maximum_station_spacing * 4.0,
-            min(half_width, tunnel_height)
-            * maximum_station_scale
-            * maximum_bulge_fraction
-            * 3.0,
-        )
+        minimum_distortion_scale = maximum_station_spacing * 4.0
         effective_distortion_scale = max(
             corridor_distortion_scale,
             minimum_distortion_scale,
         )
         effective_profile_distortion_scale = max(
-            effective_distortion_scale * 0.15,
-            maximum_profile_spacing * maximum_station_scale * 3.0,
-            min(half_width, tunnel_height)
-            * maximum_station_scale
-            * maximum_bulge_fraction
-            * 2.0,
+            maximum_profile_spacing * maximum_station_scale * 2.0,
+            min(
+                effective_distortion_scale * 0.3,
+                min(half_width, tunnel_height) * maximum_station_scale * 1.5,
+            ),
         )
     else:
         effective_distortion_scale = corridor_distortion_scale
         effective_profile_distortion_scale = corridor_distortion_scale
+    normalized_distortion_scale = min(
+        1.0,
+        corridor_distortion_scale / 14.0,
+    )
+    distortion_scale_strength = normalized_distortion_scale
 
     def make_distance_noise_field(station_spacing: float, profile_spacing: float):
         station_cells = max(1, round(route_length / station_spacing))
@@ -443,7 +441,9 @@ def build_cave_mesh(
                         min(half_width, tunnel_height)
                         * maximum_bulge_fraction,
                         effective_profile_distortion_scale * 0.5,
+                        effective_distortion_scale * 0.15,
                     )
+                    * distortion_scale_strength
                     * station.scale
                     * portal_blend,
                 )

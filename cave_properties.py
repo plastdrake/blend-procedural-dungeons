@@ -190,8 +190,8 @@ class CAVECRAFTER_PG_settings(bpy.types.PropertyGroup):
     corridor_distortion_scale: FloatProperty(
         name="Distortion Scale",
         description=(
-            "Approximate world-space distance between bulges along the "
-            "corridor; side-to-side features are narrower to keep bulges local"
+            "World-space size of distortion features; larger values create "
+            "broader bulges and increase their height up to 14 m"
         ),
         default=6.0,
         min=0.25,

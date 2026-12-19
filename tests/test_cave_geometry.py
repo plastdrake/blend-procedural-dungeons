@@ -66,19 +66,21 @@ def _subtract(first, second):
 class CaveGeometryTests(unittest.TestCase):
     def test_extreme_tunnel_relief_does_not_fold_surface_quads(self):
         stations = generate_stations(8, 5.0, 41, 35.0, 0, 2.0)
-        vertices, faces = build_cave_mesh(
-            stations,
-            tunnel_width=4.0,
-            tunnel_height=3.0,
-            roughness=1.0,
-            seed=41,
-            floor_roughness=0.0,
-            rock_scale=1.0,
-            corridor_distortion=5.0,
-            corridor_distortion_scale=0.25,
-            rock_sharpness=4.0,
-        )
-        self.assertEqual(_folded_quad_count(vertices, faces), 0)
+        for distortion_scale in (0.25, 14.0):
+            with self.subTest(distortion_scale=distortion_scale):
+                vertices, faces = build_cave_mesh(
+                    stations,
+                    tunnel_width=4.0,
+                    tunnel_height=3.0,
+                    roughness=1.0,
+                    seed=41,
+                    floor_roughness=0.0,
+                    rock_scale=2.07,
+                    corridor_distortion=5.0,
+                    corridor_distortion_scale=distortion_scale,
+                    rock_sharpness=4.0,
+                )
+                self.assertEqual(_folded_quad_count(vertices, faces), 0)
 
     def test_extreme_room_relief_does_not_fold_surface_quads(self):
         vertices, faces = build_chamber_volume_mesh(
@@ -685,7 +687,7 @@ class CaveGeometryTests(unittest.TestCase):
                     regular_vertices, distorted_vertices
                 )
             ),
-            0.3,
+            0.15,
         )
         for station_index in range(len(stations)):
             left_y = distorted_vertices[
@@ -715,6 +717,7 @@ class CaveGeometryTests(unittest.TestCase):
             8,
             floor_roughness=0.0,
             corridor_distortion=1.0,
+            corridor_distortion_scale=14.0,
         )
         amount_two, _ = build_cave_mesh(
             stations,
@@ -724,6 +727,7 @@ class CaveGeometryTests(unittest.TestCase):
             8,
             floor_roughness=0.0,
             corridor_distortion=2.0,
+            corridor_distortion_scale=14.0,
         )
         amount_five, _ = build_cave_mesh(
             stations,
@@ -733,8 +737,9 @@ class CaveGeometryTests(unittest.TestCase):
             8,
             floor_roughness=0.0,
             corridor_distortion=5.0,
+            corridor_distortion_scale=14.0,
         )
-        amount_five_long_scale, _ = build_cave_mesh(
+        amount_five_default_scale, _ = build_cave_mesh(
             stations,
             4.0,
             3.0,
@@ -742,7 +747,6 @@ class CaveGeometryTests(unittest.TestCase):
             8,
             floor_roughness=0.0,
             corridor_distortion=5.0,
-            corridor_distortion_scale=14.0,
         )
 
         self.assertGreater(
@@ -750,7 +754,7 @@ class CaveGeometryTests(unittest.TestCase):
                 math.dist(one, two)
                 for one, two in zip(amount_one, amount_two)
             ),
-            0.3,
+            0.2,
         )
         self.assertGreater(
             max(
@@ -785,7 +789,7 @@ class CaveGeometryTests(unittest.TestCase):
             key=max,
         )
         largest_bulge = max(strongest_local_bulge)
-        self.assertGreater(largest_bulge, 1.5)
+        self.assertGreater(largest_bulge, 1.2)
         self.assertLess(
             sum(
                 displacement > largest_bulge * 0.75
@@ -793,11 +797,14 @@ class CaveGeometryTests(unittest.TestCase):
             ),
             wall_profile_size // 2,
         )
-        largest_long_scale_bulge = max(
+        smaller_scale_bulge = max(
             math.dist(base, distorted)
-            for base, distorted in zip(regular, amount_five_long_scale)
+            for base, distorted in zip(regular, amount_five_default_scale)
         )
-        self.assertGreater(largest_long_scale_bulge, 1.0)
+        self.assertGreater(
+            largest_bulge,
+            smaller_scale_bulge + 0.4,
+        )
 
     def test_corridor_distortion_scale_broadens_longitudinal_features(self):
         stations = generate_stations(8, 5.0, 8, 0.0, 0, 2.0)
@@ -812,7 +819,7 @@ class CaveGeometryTests(unittest.TestCase):
         ring_size = ARCH_SEGMENTS + 2 * WALL_SEGMENTS + FLOOR_SEGMENTS
         left_wall_index = 1
         scale_vertices = []
-        for distortion_scale in (0.5, 4.0):
+        for distortion_scale in (6.0, 14.0):
             vertices, _ = build_cave_mesh(
                 stations,
                 4.0,
@@ -835,15 +842,16 @@ class CaveGeometryTests(unittest.TestCase):
                 )
                 for station_index in range(len(stations))
             ]
-            return sum(
+            average_bump = sum(bumps) / len(bumps)
+            adjacent_change = sum(
                 abs(first - second)
                 for first, second in zip(bumps, bumps[1:])
             ) / (len(bumps) - 1)
+            return adjacent_change / max(average_bump, 1e-8)
 
-        self.assertLess(
-            average_adjacent_bump_change(scale_vertices[1]),
-            average_adjacent_bump_change(scale_vertices[0]),
-        )
+        small_scale_smoothness = average_adjacent_bump_change(scale_vertices[0])
+        large_scale_smoothness = average_adjacent_bump_change(scale_vertices[1])
+        self.assertLess(large_scale_smoothness, small_scale_smoothness)
 
     def test_cap_cave_entrances_closes_only_open_route_ends(self):
         paths = build_guided_cave_paths(

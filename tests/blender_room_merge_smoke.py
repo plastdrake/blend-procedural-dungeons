@@ -35,7 +35,7 @@ try:
         settings.corridor_distortion == 5.0,
         "Maximum corridor distortion was clamped.",
     )
-    settings.corridor_distortion_scale = 0.25
+    settings.corridor_distortion_scale = 14.0
     settings.merge_resolution = 0.25
     settings.floor_roughness = 0.35
     settings.rock_sharpness = 1.5
