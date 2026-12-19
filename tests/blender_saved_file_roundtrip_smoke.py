@@ -83,6 +83,7 @@ try:
     chamber.cavecrafter_height = 6.75
     chamber.cavecrafter_rock_noise_scale = 1.35
     chamber.cavecrafter_shape_distortion = 0.27
+    chamber.cavecrafter_shape_distortion_scale = 6.25
 
     cave_vertices = tuple(tuple(vertex.co) for vertex in cave.data.vertices)
     cave_faces = tuple(
@@ -195,6 +196,7 @@ try:
             ("cavecrafter_height", 6.75),
             ("cavecrafter_rock_noise_scale", 1.35),
             ("cavecrafter_shape_distortion", 0.27),
+            ("cavecrafter_shape_distortion_scale", 6.25),
         ):
             require_close(
                 getattr(reopened_chamber, name),

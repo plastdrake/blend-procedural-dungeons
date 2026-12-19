@@ -88,6 +88,7 @@ class CAVECRAFTER_PT_panel(bpy.types.Panel):
         layout.prop(settings, "roughness")
         layout.prop(settings, "rock_noise_scale")
         layout.prop(settings, "rock_sharpness")
+        layout.prop(settings, "rock_surface_smoothing")
         layout.prop(settings, "corridor_distortion")
         layout.prop(settings, "corridor_distortion_scale")
         layout.prop(settings, "floor_roughness")

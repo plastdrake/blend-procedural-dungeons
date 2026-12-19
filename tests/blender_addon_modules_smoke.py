@@ -208,6 +208,7 @@ addon.CAVECRAFTER_PT_chamber_guide.draw(
             cavecrafter_height=8.0,
             cavecrafter_rock_noise_scale=1.0,
             cavecrafter_shape_distortion=0.4,
+            cavecrafter_shape_distortion_scale=4.0,
         )
     ),
 )
@@ -219,6 +220,7 @@ require(
         "cavecrafter_height",
         "cavecrafter_rock_noise_scale",
         "cavecrafter_shape_distortion",
+        "cavecrafter_shape_distortion_scale",
     ],
     "Chamber panel controls or draw order changed.",
 )
@@ -313,6 +315,7 @@ try:
                 "cavecrafter_height",
                 "cavecrafter_rock_noise_scale",
                 "cavecrafter_shape_distortion",
+                "cavecrafter_shape_distortion_scale",
             )
         ),
         "Scene or chamber-guide RNA properties were not registered.",
@@ -388,7 +391,8 @@ require(
     and not hasattr(bpy.types.Object, "cavecrafter_length")
     and not hasattr(bpy.types.Object, "cavecrafter_height")
     and not hasattr(bpy.types.Object, "cavecrafter_rock_noise_scale")
-    and not hasattr(bpy.types.Object, "cavecrafter_shape_distortion"),
+    and not hasattr(bpy.types.Object, "cavecrafter_shape_distortion")
+    and not hasattr(bpy.types.Object, "cavecrafter_shape_distortion_scale"),
     "Unregistration left chamber-guide properties registered.",
 )
 print("ADDON_MODULES_SMOKE_PASS")

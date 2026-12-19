@@ -55,22 +55,34 @@ def register():
     bpy.types.Object.cavecrafter_rock_noise_scale = FloatProperty(
         name="Rock Noise Scale",
         description=(
-            "World-space size of this room's rock features; increase for "
-            "broader rocks in larger rooms"
+            "World-space size of dominant boulder forms in this room; "
+            "increase for broader fractured features"
         ),
         default=1.0,
         min=0.1,
         max=100.0,
     )
     bpy.types.Object.cavecrafter_shape_distortion = FloatProperty(
-        name="Shape Distortion",
+        name="Distortion Amount",
         description=(
-            "Increase visible room-surface irregularity without changing "
-            "the room outline or dimensions"
+            "Strength of this room's broad, asymmetric geometric variation; "
+            "linear scale: 5 matches the former maximum and 100 is 20x "
+            "stronger"
         ),
         default=0.4,
         min=0.0,
-        max=1.0,
+        max=100.0,
+    )
+    bpy.types.Object.cavecrafter_shape_distortion_scale = FloatProperty(
+        name="Shape Distortion Scale",
+        description=(
+            "World-space size of this room's broad shape variations; larger "
+            "values create wider protrusions and recesses"
+        ),
+        default=4.0,
+        min=0.1,
+        max=100.0,
+        subtype="DISTANCE",
     )
     for cls in CLASSES:
         bpy.utils.register_class(cls)
@@ -88,3 +100,4 @@ def unregister():
     del bpy.types.Object.cavecrafter_height
     del bpy.types.Object.cavecrafter_rock_noise_scale
     del bpy.types.Object.cavecrafter_shape_distortion
+    del bpy.types.Object.cavecrafter_shape_distortion_scale

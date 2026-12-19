@@ -156,8 +156,11 @@ def build_cave_mesh(
             f"Rock sharpness must be between {MIN_ROCK_SHARPNESS} and "
             f"{MAX_ROCK_SHARPNESS}."
         )
-    corridor_distortion = min(corridor_distortion, 5.0)
-    distortion_strength = min(corridor_distortion, 1.0)
+    corridor_distortion = min(corridor_distortion, 100.0)
+    distortion_growth = max(1.0, corridor_distortion / 5.0)
+    distortion_strength = (
+        min(corridor_distortion, 1.0) * distortion_growth
+    )
     maximum_bulge_fraction = distortion_strength * 0.3
 
     half_width = tunnel_width * 0.5
@@ -337,11 +340,6 @@ def build_cave_mesh(
     else:
         effective_distortion_scale = corridor_distortion_scale
         effective_profile_distortion_scale = corridor_distortion_scale
-    normalized_distortion_scale = min(
-        1.0,
-        corridor_distortion_scale / 14.0,
-    )
-    distortion_scale_strength = normalized_distortion_scale
     distortion_coverage_threshold = (
         0.5 - min(1.0, corridor_distortion / 5.0)
     )
@@ -465,7 +463,7 @@ def build_cave_mesh(
                 end_blend = min(end_blend, blend)
         surface_detail_blend = portal_blend * end_blend
         distortion_blend = 1.0
-        distortion_fade_radius = SAMPLES_PER_SEGMENT * 3.0
+        distortion_fade_radius = SAMPLES_PER_SEGMENT
         for portal_index in portal_stations or []:
             distance = abs(station_index - portal_index)
             if closed:
@@ -562,7 +560,7 @@ def build_cave_mesh(
                             / (1.0 - distortion_coverage_threshold),
                         ),
                     )
-                    bump_noise = coverage**2
+                    bump_noise = coverage
                 outward_bump = min(
                     bump_noise
                     * distortion_strength
@@ -574,10 +572,13 @@ def build_cave_mesh(
                     min(
                         min(half_width, tunnel_height)
                         * maximum_bulge_fraction,
-                        effective_profile_distortion_scale * 0.3,
-                        effective_distortion_scale * 0.15,
+                        effective_profile_distortion_scale
+                        * 0.3
+                        * distortion_growth,
+                        effective_distortion_scale
+                        * 0.15
+                        * distortion_growth,
                     )
-                    * distortion_scale_strength
                     * distortion_blend,
                 )
                 scaled_x += outward_bump * normal_x

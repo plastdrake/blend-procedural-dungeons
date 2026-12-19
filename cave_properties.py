@@ -152,7 +152,10 @@ class CAVECRAFTER_PG_settings(bpy.types.PropertyGroup):
     )
     roughness: FloatProperty(
         name="Rockiness",
-        description="Strength of rock-like relief on cave walls, ceilings, and junctions",
+        description=(
+            "Strength of large fractured rock forms and smaller surface "
+            "variation on cave walls and ceilings"
+        ),
         default=0.75,
         min=0.0,
         max=1.0,
@@ -160,8 +163,8 @@ class CAVECRAFTER_PG_settings(bpy.types.PropertyGroup):
     rock_noise_scale: FloatProperty(
         name="Rock Noise Scale",
         description=(
-            "World-space rock feature scale shared by tunnel walls and room "
-            "walls; larger values create broader features for larger rooms"
+            "World-space size of dominant boulder forms on tunnel and room "
+            "walls; larger values create broader fractured features"
         ),
         default=1.0,
         min=0.1,
@@ -170,22 +173,32 @@ class CAVECRAFTER_PG_settings(bpy.types.PropertyGroup):
     rock_sharpness: FloatProperty(
         name="Rockiness Sharpness",
         description=(
-            "Lower values round the rock relief; higher values make peaks "
-            "and seams crisper"
+            "Lower values soften boulder fractures; higher values increase "
+            "facet and seam contrast without reducing relief strength"
         ),
         default=1.0,
         min=MIN_ROCK_SHARPNESS,
         max=MAX_ROCK_SHARPNESS,
     )
+    rock_surface_smoothing: FloatProperty(
+        name="Rock Surface Smoothing",
+        description=(
+            "Softens rock surface detail while preserving broad room shape "
+            "distortion; zero keeps all generated detail"
+        ),
+        default=0.0,
+        min=0.0,
+        max=1.0,
+    )
     corridor_distortion: FloatProperty(
         name="Corridor Distortion",
         description=(
-            "Adds localized, outward-only side bulges to corridors; higher "
-            "values create more bulges, while zero keeps the profile even"
+            "Strength of outward corridor bulges; values through 5 preserve "
+            "the former mapping and 100 is up to 20x stronger"
         ),
         default=0.35,
         min=0.0,
-        max=5.0,
+        max=100.0,
     )
     corridor_distortion_scale: FloatProperty(
         name="Distortion Scale",

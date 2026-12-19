@@ -91,26 +91,17 @@ def build_chamber_volume_mesh(
         feature_size * ROCK_DISPLACEMENT_FRACTION,
         min_dimension * 0.22,
     ) * roughness
-    shape_displacement_limit = (
-        min(
-            min_dimension * 0.1,
-            feature_size * 0.15,
-        )
-        * shape_distortion
+    shape_displacement_limit = min_dimension * 0.12 * shape_distortion
+    shape_noise_scale = max(feature_size, min_dimension * 0.25)
+    shape_field = RockNoiseField(
+        shape_noise_scale,
+        seed ^ 0x3C6EF372,
+        rock_sharpness,
     )
-    shape_noise_scale = feature_size
-    shape_phase = random.Random(seed ^ 0x3C6EF372).uniform(0.0, math.tau)
     rock_field = RockNoiseField(noise_scale, seed, rock_sharpness)
 
     def shape_noise(x, y, z):
-        scale = shape_noise_scale
-        return (
-            0.6
-            * math.sin(1.7 * x / scale + shape_phase)
-            * math.cos(1.3 * y / scale - 0.6 * z / scale)
-            + 0.4
-            * math.sin(1.4 * z / scale + 0.7 * y / scale + shape_phase)
-        )
+        return shape_field.sample(x, y, z)
 
     floor_relief = min(0.06, min(width, length) * 0.01)
     target_edge_length = max(0.05, feature_size / 4.0)
@@ -189,6 +180,10 @@ def build_chamber_volume_mesh(
             abs(point[axis] / half_dimensions[axis])
             for axis in range(3)
         )
+        shape_envelope = 0.6 + 0.4 * max(
+            0.0,
+            1.0 - normalized_radius**4,
+        )
         displacement = 0.0
         if displacement_limit > 0.0 and connection_blend > 0.0:
             displacement += rock_field.sample(*world_point) * displacement_limit
@@ -196,7 +191,7 @@ def build_chamber_volume_mesh(
             displacement += (
                 shape_noise(*world_point)
                 * shape_displacement_limit
-                * max(0.0, 1.0 - normalized_radius ** 8)
+                * shape_envelope
             )
         displacement *= connection_blend * (1.0 - floor_blend)
         if any(

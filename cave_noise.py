@@ -110,19 +110,49 @@ class RockNoiseField:
         coordinates = tuple(
             coordinate / self.cell_size for coordinate in (x, y, z)
         )
-        noise = (
-            0.58 * self._gradient_noise(*coordinates, 0xA511E9B3)
-            + 0.29
+        warp_coordinates = tuple(
+            coordinates[axis]
+            + 0.55
             * self._gradient_noise(
-                *(coordinate * 2.1 for coordinate in coordinates),
-                0x63D83595,
+                *(coordinate / 2.0 for coordinate in coordinates),
+                seed_salt,
             )
-            + 0.13
-            * self._gradient_noise(
-                *(coordinate * 4.2 for coordinate in coordinates),
-                0x9E3779B9,
+            for axis, seed_salt in enumerate(
+                (0xA511E9B3, 0x63D83595, 0x1A2B3C4D)
             )
         )
-        exponent = 0.75 + 0.55 * self.sharpness
-        shaped_noise = math.copysign(abs(noise) ** exponent, noise)
-        return max(-0.42, min(0.9, 1.2 * shaped_noise + 0.1))
+        macro_coordinates = tuple(
+            coordinate / 3.5 for coordinate in warp_coordinates
+        )
+        fine_coordinates = tuple(
+            coordinate * 1.6 for coordinate in warp_coordinates
+        )
+        ridge_coordinates = tuple(
+            coordinate * 0.8 for coordinate in warp_coordinates
+        )
+        macro_noise = self._gradient_noise(
+            *macro_coordinates,
+            0x5EEDC0DE,
+        )
+        medium_noise = self._gradient_noise(
+            *warp_coordinates,
+            0xC0FFEE,
+        )
+        fine_noise = self._gradient_noise(
+            *fine_coordinates,
+            0x9E3779B9,
+        )
+        ridge_source = self._gradient_noise(
+            *ridge_coordinates,
+            0x68BC21EB,
+        )
+        ridge_noise = 1.0 - 2.0 * min(1.0, abs(ridge_source))
+        noise = (
+            0.58 * macro_noise
+            + 0.24 * medium_noise
+            + 0.11 * fine_noise
+            + 0.07 * ridge_noise
+        )
+        contrast = 0.75 + 0.5 * self.sharpness
+        shaped_noise = math.tanh(noise * contrast) / math.tanh(contrast)
+        return max(-0.42, min(0.9, 0.9 * shaped_noise + 0.1))

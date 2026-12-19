@@ -136,6 +136,22 @@ def _read_cave_guides(scene):
             center = tuple(guide.matrix_world.translation)
             rotation = tuple(guide.matrix_world.to_quaternion())
             width, length, height = dimensions
+            noise_scale = float(
+                getattr(guide, "cavecrafter_rock_noise_scale", 1.0)
+            )
+            shape_distortion = float(
+                getattr(guide, "cavecrafter_shape_distortion", 0.4)
+            )
+            shape_distortion_scale = float(
+                getattr(
+                    guide,
+                    "cavecrafter_shape_distortion_scale",
+                    max(
+                        min(width, length, height) * 0.225,
+                        noise_scale * 0.5,
+                    ),
+                )
+            )
             chamber_guides.append(
                 (
                     center,
@@ -151,12 +167,9 @@ def _read_cave_guides(scene):
                     length,
                     height,
                     rotation,
-                    float(
-                        getattr(guide, "cavecrafter_rock_noise_scale", 1.0)
-                    ),
-                    float(
-                        getattr(guide, "cavecrafter_shape_distortion", 0.4)
-                    ),
+                    noise_scale,
+                    shape_distortion,
+                    shape_distortion_scale,
                 )
             )
     return (
@@ -339,5 +352,6 @@ class CAVECRAFTER_PT_chamber_guide(bpy.types.Panel):
             layout.prop(guide, "cavecrafter_height")
             layout.prop(guide, "cavecrafter_rock_noise_scale")
             layout.prop(guide, "cavecrafter_shape_distortion")
+            layout.prop(guide, "cavecrafter_shape_distortion_scale")
         else:
             layout.label(text="Legacy chamber volume")

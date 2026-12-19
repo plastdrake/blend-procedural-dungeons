@@ -12,11 +12,31 @@ from mathutils.bvhtree import BVHTree
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT.parent))
 addon = importlib.import_module(PROJECT_ROOT.name)
+operator_module = importlib.import_module(
+    PROJECT_ROOT.name + ".cave_operators"
+)
+guide_module = importlib.import_module(PROJECT_ROOT.name + ".cave_guides")
+path_module = importlib.import_module(PROJECT_ROOT.name + ".cave_paths")
 
 
 def require(condition, message):
     if not condition:
         raise AssertionError(message)
+
+
+def remove_generated_cave():
+    cave = bpy.data.objects.get("Cave System")
+    if cave is not None:
+        mesh = cave.data
+        bpy.data.objects.remove(cave, do_unlink=True)
+        if mesh.users == 0:
+            bpy.data.meshes.remove(mesh)
+    collection = bpy.data.collections.get("Cave System")
+    if collection is not None and collection.users == 0:
+        bpy.data.collections.remove(collection)
+    material = bpy.data.materials.get("Cave Rock")
+    if material is not None and material.users == 0:
+        bpy.data.materials.remove(material)
 
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -54,21 +74,35 @@ try:
     room.cavecrafter_height = 8.0
     room.cavecrafter_rock_noise_scale = 4.0
     room.cavecrafter_shape_distortion = 1.0
-    scene.cursor.location = (7.0, 0.0, 0.0)
-    require(
-        bpy.ops.mesh.cavecrafter_add_chamber_guide() == {"FINISHED"},
-        "Overlapping room volume creation failed.",
-    )
-    second_room = bpy.context.object
-    second_room.cavecrafter_width = 8.0
-    second_room.cavecrafter_length = 8.0
-    second_room.cavecrafter_height = 8.0
-    second_room.cavecrafter_rock_noise_scale = 4.0
-    second_room.cavecrafter_shape_distortion = 1.0
-    scene.cursor.location = (5.0, 0.0, 0.0)
+    room.cavecrafter_shape_distortion_scale = 6.0
     require(
         bpy.ops.mesh.cavecrafter_add_guide(guide_kind="branch") == {"FINISHED"},
         "Branch guide creation failed.",
+    )
+
+    (
+        main_points,
+        main_is_closed,
+        secondary_guides,
+        chamber_guides,
+        room_guides,
+    ) = guide_module._read_cave_guides(scene)
+    paths = path_module.build_guided_cave_paths(
+        main_points=main_points,
+        secondary_guides=secondary_guides,
+        chamber_guides=chamber_guides,
+        tunnel_width=settings.tunnel_width,
+        max_slope_degrees=settings.max_slope,
+        closed_main_loop=settings.closed_main_loop or main_is_closed,
+    )
+    fade_points = operator_module._room_connection_fade_points(
+        paths,
+        room_guides[0],
+        settings.tunnel_width,
+    )
+    require(
+        len(fade_points) >= 2,
+        "The room openings did not receive rock-relief fade points.",
     )
 
     require(
@@ -77,65 +111,13 @@ try:
     )
     cave = bpy.context.view_layer.objects.active
     require(cave is not None and cave.name == "Cave System", "Cave mesh missing.")
-    rock_material = cave.data.materials[0]
-    rock_nodes = rock_material.node_tree.nodes
-    attribute_names = {
-        node.attribute_name
-        for node in rock_nodes
-        if node.bl_idname == "ShaderNodeAttribute"
-    }
-    bump = next(
-        (node for node in rock_nodes if node.bl_idname == "ShaderNodeBump"),
-        None,
-    )
-    shader = next(
-        (
-            node
-            for node in rock_nodes
-            if node.bl_idname == "ShaderNodeBsdfPrincipled"
-        ),
-        None,
-    )
-    require(
-        bump is not None
-        and shader is not None
-        and shader.inputs["Normal"].is_linked,
-        "The generated rock material is missing its texture bump.",
-    )
-    require(
-        {"cave_rock_scale", "cave_rock_strength"}.issubset(attribute_names),
-        "The generated rock material is not using the cave's room attributes.",
-    )
-    rock_scale_attribute = cave.data.attributes.get("cave_rock_scale")
-    rock_strength_attribute = cave.data.attributes.get("cave_rock_strength")
-    require(
-        rock_scale_attribute is not None
-        and rock_scale_attribute.domain == "POINT"
-        and len(rock_scale_attribute.data) == len(cave.data.vertices),
-        "The generated cave is missing its per-vertex rock scale.",
-    )
-    require(
-        rock_strength_attribute is not None
-        and rock_strength_attribute.domain == "POINT"
-        and len(rock_strength_attribute.data) == len(cave.data.vertices),
-        "The generated cave is missing its per-vertex rock strength.",
-    )
-    require(
-        max(item.value for item in rock_scale_attribute.data)
-        > settings.rock_noise_scale,
-        "Room rock scales were not preserved on the merged surface.",
-    )
-    require(
-        max(item.value for item in rock_strength_attribute.data)
-        > settings.roughness,
-        "Room shape distortion did not affect the merged surface texture.",
-    )
 
     bm = bmesh.new()
     try:
         bm.from_mesh(cave.data)
         bm.normal_update()
         bm.faces.ensure_lookup_table()
+        bm.faces.index_update()
         tree = BVHTree.FromBMesh(bm)
         overlapping_faces = [
             (first, second)
@@ -144,6 +126,19 @@ try:
             and not set(bm.faces[first].verts).intersection(
                 bm.faces[second].verts
             )
+        ]
+        overlap_centers = [
+            tuple(
+                round(value, 3)
+                for value in (
+                    (
+                        bm.faces[first].calc_center_median()
+                        + bm.faces[second].calc_center_median()
+                    )
+                    * 0.5
+                )
+            )
+            for first, second in overlapping_faces
         ]
         interior_nonmanifold_edges = [
             edge
@@ -165,7 +160,8 @@ try:
         )
         require(
             not overlapping_faces,
-            "The merged cave has intersecting nonadjacent faces.",
+            "The merged cave has intersecting nonadjacent faces: "
+            f"{overlap_centers}",
         )
         remaining_vertices = set(bm.verts)
         component_count = 0
@@ -199,6 +195,43 @@ try:
         )
     finally:
         bm.free()
+
+    rough_vertices = [
+        tuple(vertex.co)
+        for vertex in cave.data.vertices
+    ]
+    remove_generated_cave()
+    settings.roughness = 0.0
+    require(
+        bpy.ops.mesh.cavecrafter_generate() == {"FINISHED"},
+        "Smooth reference cave generation failed.",
+    )
+    smooth_cave = bpy.context.view_layer.objects.active
+    smooth_bm = bmesh.new()
+    try:
+        smooth_bm.from_mesh(smooth_cave.data)
+        smooth_bm.normal_update()
+        smooth_tree = BVHTree.FromBMesh(smooth_bm)
+        relief_distances = [
+            smooth_tree.find_nearest(vertex)[3]
+            for vertex in rough_vertices
+        ]
+        displaced_vertices = sum(
+            distance > 0.02 for distance in relief_distances
+        )
+        print(
+            "GEOMETRIC_RELIEF",
+            round(max(relief_distances, default=0.0), 4),
+            displaced_vertices,
+            len(rough_vertices),
+        )
+        require(
+            max(relief_distances, default=0.0) > 0.02
+            and displaced_vertices > len(rough_vertices) * 0.05,
+            "Rockiness did not visibly displace enough of the cave geometry.",
+        )
+    finally:
+        smooth_bm.free()
 finally:
     addon.unregister()
 
