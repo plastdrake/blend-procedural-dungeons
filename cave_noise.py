@@ -24,6 +24,16 @@ class RockNoiseField:
         self.sharpness = sharpness
         self._centers: Dict[Tuple[int, int, int], Tuple[float, float, float]] = {}
 
+    @staticmethod
+    def _distance(
+        point: Tuple[float, float, float],
+        center: Tuple[float, float, float],
+    ) -> float:
+        return sum(
+            abs(point[axis] - center[axis]) ** 1.5
+            for axis in range(3)
+        ) ** (1.0 / 1.5)
+
     def _center(self, cell: Tuple[int, int, int]) -> Tuple[float, float, float]:
         if cell not in self._centers:
             cell_seed = (
@@ -56,15 +66,15 @@ class RockNoiseField:
                         )
                     )
                     distances.append(
-                        math.dist((x, y, z), center) / self.cell_size
+                        self._distance((x, y, z), center) / self.cell_size
                     )
         distances.sort()
         core = max(0.0, 1.0 - distances[0] / 0.82) ** (
-            1.35 * self.sharpness
+            1.65 * self.sharpness
         )
         seam = max(
             0.0,
-            1.0 - (distances[1] - distances[0]) / 0.22,
+            1.0 - (distances[1] - distances[0]) / 0.14,
         )
         seam = seam * seam * (3.0 - 2.0 * seam)
         seam **= self.sharpness
