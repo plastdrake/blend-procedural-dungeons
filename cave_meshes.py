@@ -73,6 +73,7 @@ def build_cave_mesh(
             f"{MAX_ROCK_SHARPNESS}."
         )
     corridor_distortion = min(corridor_distortion, 5.0)
+    maximum_bulge_fraction = min(corridor_distortion * 0.3, 0.55)
 
     half_width = tunnel_width * 0.5
     shoulder_height = tunnel_height * PORTAL_HEIGHT_SCALE
@@ -211,7 +212,6 @@ def build_cave_mesh(
     profile_perimeter = profile_distances[-1]
     rock_field = RockNoiseField(rock_scale, seed, rock_sharpness)
     if corridor_distortion > 0.0:
-        maximum_bulge_fraction = min(corridor_distortion * 0.3, 1.5)
         maximum_profile_spacing = max(
             math.dist(profile[index], profile[(index + 1) % len(profile)])
             for index in range(len(profile))
@@ -233,11 +233,7 @@ def build_cave_mesh(
             for station in stations
         )
         minimum_distortion_scale = max(
-            max(
-                maximum_profile_spacing * maximum_station_scale,
-                maximum_station_spacing,
-            )
-            * 4.0,
+            maximum_station_spacing * 4.0,
             min(half_width, tunnel_height)
             * maximum_station_scale
             * maximum_bulge_fraction
@@ -247,8 +243,13 @@ def build_cave_mesh(
             corridor_distortion_scale,
             minimum_distortion_scale,
         )
+        effective_profile_distortion_scale = max(
+            effective_distortion_scale * 0.5,
+            maximum_profile_spacing * maximum_station_scale * 3.0,
+        )
     else:
         effective_distortion_scale = corridor_distortion_scale
+        effective_profile_distortion_scale = corridor_distortion_scale
 
     def make_distance_noise_field(station_spacing: float, profile_spacing: float):
         station_cells = max(1, round(route_length / station_spacing))
@@ -307,7 +308,7 @@ def build_cave_mesh(
     corridor_shape_noise = (
         make_distance_noise_field(
             effective_distortion_scale,
-            effective_distortion_scale,
+            effective_profile_distortion_scale,
         )
         if corridor_distortion > 0.0
         else None
@@ -423,9 +424,9 @@ def build_cave_mesh(
                                 station_distances[station_index],
                                 profile_distances[profile_index],
                             )
-                            + 0.15
+                            - 0.5
                         )
-                        / 1.15,
+                        / 0.5
                     ) ** 2
                 outward_bump = min(
                     bump_noise
@@ -434,8 +435,11 @@ def build_cave_mesh(
                     * 0.3
                     * station.scale
                     * portal_blend,
-                    min(half_width, tunnel_height)
-                    * min(corridor_distortion * 0.3, 1.5)
+                    min(
+                        min(half_width, tunnel_height)
+                        * maximum_bulge_fraction,
+                        effective_profile_distortion_scale * 0.9,
+                    )
                     * station.scale
                     * portal_blend,
                 )

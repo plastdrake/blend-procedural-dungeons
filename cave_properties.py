@@ -180,9 +180,8 @@ class CAVECRAFTER_PG_settings(bpy.types.PropertyGroup):
     corridor_distortion: FloatProperty(
         name="Corridor Distortion",
         description=(
-            "Adds outward-only organic bulges to corridors; values above one "
-            "create stronger protrusions, and zero keeps the profile even; "
-            "bulge size adapts to mesh density to prevent sharp folds"
+            "Adds localized, outward-only side bulges to corridors; higher "
+            "values strengthen them, and zero keeps the profile even"
         ),
         default=0.35,
         min=0.0,
@@ -191,9 +190,8 @@ class CAVECRAFTER_PG_settings(bpy.types.PropertyGroup):
     corridor_distortion_scale: FloatProperty(
         name="Distortion Scale",
         description=(
-            "Approximate world-space size of broad corridor bulges, "
-            "independent of their amount; sizes below mesh resolution are "
-            "widened automatically"
+            "Approximate world-space distance between bulges along the "
+            "corridor; side-to-side features are narrower to keep bulges local"
         ),
         default=6.0,
         min=0.25,

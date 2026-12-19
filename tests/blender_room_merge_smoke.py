@@ -6,7 +6,6 @@ from pathlib import Path
 
 import bmesh
 import bpy
-from mathutils import Vector
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -79,23 +78,6 @@ try:
         room_guides[0],
         settings.tunnel_width,
     )
-    connection_centers = [point for _, point, _ in fade_points]
-    for path in paths:
-        for main_station_index, own_station_index in path.attachments:
-            first = paths[0].stations[main_station_index][:3]
-            second = path.stations[own_station_index][:3]
-            connection_centers.append(
-                tuple((first[axis] + second[axis]) * 0.5 for axis in range(3))
-            )
-        for target_path_index, target_station_index, own_station_index in (
-            path.connections
-        ):
-            first = paths[target_path_index].stations[target_station_index][:3]
-            second = path.stations[own_station_index][:3]
-            connection_centers.append(
-                tuple((first[axis] + second[axis]) * 0.5 for axis in range(3))
-            )
-    connection_centers = list(dict.fromkeys(connection_centers))
     require(
         len(fade_points) >= 2,
         "The room openings did not receive rock-relief fade points.",
@@ -154,31 +136,12 @@ try:
             all(face.calc_area() > 1e-8 for face in bm.faces),
             "The merged room contains degenerate faces.",
         )
-        if hasattr(cave.data, "set_sharp_from_angle"):
-            sharp_edges = cave.data.attributes.get("sharp_edge")
-            require(
-                sharp_edges is not None
-                and any(edge.value for edge in sharp_edges.data),
-                "The merged room has no angle-marked rock facets.",
-            )
-            nearby_sharp_edges = 0
-            for edge_index, edge in enumerate(cave.data.edges):
-                if not sharp_edges.data[edge_index].value:
-                    continue
-                edge_center = (
-                    cave.data.vertices[edge.vertices[0]].co
-                    + cave.data.vertices[edge.vertices[1]].co
-                ) * 0.5
-                if any(
-                    (edge_center - Vector(center)).length
-                    < settings.tunnel_width * 1.5
-                    for center in connection_centers
-                ):
-                    nearby_sharp_edges += 1
-            require(
-                nearby_sharp_edges == 0,
-                "The connected room contains marked sharp edges at joins.",
-            )
+        sharp_edges = cave.data.attributes.get("sharp_edge")
+        require(
+            sharp_edges is None
+            or not any(edge.value for edge in sharp_edges.data),
+            "The merged room contains marked sharp edges.",
+        )
     finally:
         bm.free()
 finally:

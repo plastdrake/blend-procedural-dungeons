@@ -756,6 +756,33 @@ class CaveGeometryTests(unittest.TestCase):
             ),
             3.0 + 1e-6,
         )
+        ring_size = ARCH_SEGMENTS + 2 * WALL_SEGMENTS + FLOOR_SEGMENTS
+        wall_profile_size = ARCH_SEGMENTS + 2 * WALL_SEGMENTS
+        station_bulges = [
+            [
+                math.dist(
+                    regular[station_index * ring_size + profile_index],
+                    amount_five[
+                        station_index * ring_size + profile_index
+                    ],
+                )
+                for profile_index in range(wall_profile_size)
+            ]
+            for station_index in range(len(stations))
+        ]
+        strongest_local_bulge = max(
+            station_bulges,
+            key=max,
+        )
+        largest_bulge = max(strongest_local_bulge)
+        self.assertGreater(largest_bulge, 0.8)
+        self.assertLess(
+            sum(
+                displacement > largest_bulge * 0.75
+                for displacement in strongest_local_bulge
+            ),
+            wall_profile_size // 2,
+        )
 
     def test_corridor_distortion_scale_broadens_longitudinal_features(self):
         stations = generate_stations(8, 5.0, 8, 0.0, 0, 2.0)

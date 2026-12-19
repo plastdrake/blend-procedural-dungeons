@@ -163,8 +163,8 @@ def _smooth_connection_regions(mesh, centers, radius):
             else:
                 vertex_bands[2].append(vertex)
 
-        for _ in range(3):
-            for vertices, factor in zip(vertex_bands, (0.3, 0.2, 0.1)):
+        for _ in range(4):
+            for vertices, factor in zip(vertex_bands, (0.4, 0.25, 0.1)):
                 if vertices:
                     bmesh.ops.smooth_vert(
                         bm,
@@ -180,23 +180,6 @@ def _smooth_connection_regions(mesh, centers, radius):
     finally:
         bm.free()
     mesh.update()
-
-
-def _clear_connection_sharp_edges(mesh, centers, radius):
-    sharp_edges = mesh.attributes.get("sharp_edge")
-    if not centers or sharp_edges is None:
-        return
-
-    center_tree = KDTree(len(centers))
-    for index, center in enumerate(centers):
-        center_tree.insert(Vector(center), index)
-    center_tree.balance()
-    for edge_index, edge in enumerate(mesh.edges):
-        first = mesh.vertices[edge.vertices[0]].co
-        second = mesh.vertices[edge.vertices[1]].co
-        edge_center = (first + second) * 0.5
-        if center_tree.find(edge_center)[2] < radius:
-            sharp_edges.data[edge_index].value = False
 
 
 def _room_connection_fade_points(paths, room_guide, tunnel_width):
@@ -487,13 +470,10 @@ class CAVECRAFTER_OT_generate(bpy.types.Operator):
                 settings.tunnel_width * 1.5,
             )
             _recalculate_face_normals(mesh)
-            if hasattr(mesh, "set_sharp_from_angle"):
-                mesh.set_sharp_from_angle(angle=math.radians(90.0))
-                _clear_connection_sharp_edges(
-                    mesh,
-                    connection_centers,
-                    settings.tunnel_width * 1.5,
-                )
+            sharp_edges = mesh.attributes.get("sharp_edge")
+            if sharp_edges is not None:
+                for sharp_edge in sharp_edges.data:
+                    sharp_edge.value = False
             for polygon in mesh.polygons:
                 polygon.use_smooth = True
         except (RuntimeError, ValueError) as error:

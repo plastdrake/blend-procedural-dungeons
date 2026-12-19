@@ -66,12 +66,13 @@ blender --command extension build
   keeping displacement bounded. Lower values create softer transitions;
   higher values make stone edges and seams more defined.
 - **Corridor Distortion** controls the amount of outward-only irregularity on
-  passage walls and ceilings. **Distortion Scale** independently sets the
-  approximate bulge size in world units; for example, 8 creates features about
-  eight units long and wide. Amounts above 1 create stronger protrusions, up
-  to 5. Bulge size and relief are bounded to prevent folded, spike-like
-  geometry, and scales below the mesh's resolution are widened automatically.
-  Set distortion to zero for a consistent corridor profile.
+  passage walls and ceilings, creating localized bulges that can affect one
+  side more than the rest of the corridor. **Distortion Scale** sets the
+  approximate distance between bulges along the route in world units; the
+  side-to-side features are narrower so they do not inflate the whole tunnel
+  like a balloon. Amounts above 1 create stronger protrusions, up to 5, while
+  the bulge height remains bounded. Set distortion to zero for a consistent
+  corridor profile.
 - **Floor Unevenness** adds subtle, adjustable relief across the walking
   surface and room floors, separately from the wall and ceiling rock detail.
 - **Turn Angle** controls how sharply the route can change direction.
