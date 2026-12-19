@@ -54,13 +54,14 @@ blender --command extension build
 - **Chambers**, their minimum/maximum width and height, and **Chamber Length**
   control chamber sizes independently and blend them gradually into the route.
 - **Vertical Relief** lets the route rise and descend around its starting
-  elevation. **Maximum Slope** limits the grade to keep floors walkable.
+  elevation. **Maximum Slope** limits the route grade; higher settings create
+  steep, difficult climbs.
 - **Rockiness** controls irregular, multi-scale relief and fractured surface
   detail on the walls, ceiling, passage joins, and room volumes. Set it to zero
   for smooth surfaces or raise it for stronger relief.
 - **Rock Noise Scale** sets the shared world-space size of rock features on
-  tunnel and room walls. Matching values use the same noise field scale,
-  regardless of room dimensions.
+  tunnel and room walls. Increase it for broader features in large rooms;
+  matching values use the same world-space scale regardless of room dimensions.
 - **Rockiness Sharpness** softens or crisps the rock faces and fractures while
   keeping displacement bounded. Lower values create softer transitions;
   higher values make stone edges and seams more defined.
@@ -77,8 +78,8 @@ blender --command extension build
   the **Cave Guides** collection.
 - **Mesh Resolution** sets the voxel size used to union passages and room
   volumes and clean passage junctions. Smaller values preserve more surface
-  detail and create higher polygon counts; larger values create coarser,
-  lower-poly meshes.
+  detail and create higher polygon counts, but take longer; larger values
+  create coarser, lower-poly meshes and finish faster.
 
 ## Guide-based authoring
 

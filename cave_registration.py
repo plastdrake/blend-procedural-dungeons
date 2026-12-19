@@ -29,8 +29,8 @@ def register():
         name="Width",
         description="Absolute room width in scene units",
         default=12.0,
-        min=0.5,
-        max=100.0,
+        min=0.25,
+        max=1000.0,
         subtype="DISTANCE",
         update=_update_chamber_guide,
     )
@@ -38,8 +38,8 @@ def register():
         name="Length",
         description="Absolute room length in scene units",
         default=12.0,
-        min=0.5,
-        max=100.0,
+        min=0.25,
+        max=1000.0,
         subtype="DISTANCE",
         update=_update_chamber_guide,
     )
@@ -47,20 +47,20 @@ def register():
         name="Height",
         description="Absolute room height in scene units",
         default=8.0,
-        min=0.5,
-        max=100.0,
+        min=0.25,
+        max=1000.0,
         subtype="DISTANCE",
         update=_update_chamber_guide,
     )
     bpy.types.Object.cavecrafter_rock_noise_scale = FloatProperty(
         name="Rock Noise Scale",
         description=(
-            "Relative size of this room's rock features; larger values "
-            "create broader rocks"
+            "World-space size of this room's rock features; increase for "
+            "broader rocks in larger rooms"
         ),
         default=1.0,
-        min=0.5,
-        max=3.0,
+        min=0.1,
+        max=100.0,
     )
     bpy.types.Object.cavecrafter_shape_distortion = FloatProperty(
         name="Shape Distortion",

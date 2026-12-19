@@ -44,7 +44,10 @@ def build_chamber_volume_mesh(
     if noise_scale <= 0.0:
         raise ValueError("Room noise scale must be positive.")
     if not MIN_ROCK_SHARPNESS <= rock_sharpness <= MAX_ROCK_SHARPNESS:
-        raise ValueError("Rock sharpness must be between 0.5 and 2.0.")
+        raise ValueError(
+            f"Rock sharpness must be between {MIN_ROCK_SHARPNESS} and "
+            f"{MAX_ROCK_SHARPNESS}."
+        )
     shape_distortion = max(0.0, min(shape_distortion, 1.0))
     floor_roughness = max(0.0, min(floor_roughness, 1.0))
     roughness = max(0.0, min(roughness, 1.0))
@@ -105,7 +108,7 @@ def build_chamber_volume_mesh(
         )
 
     floor_relief = min(0.06, min(width, length) * 0.01)
-    target_edge_length = min(0.2, feature_size / 10.0)
+    target_edge_length = max(0.05, feature_size / 4.0)
     subdivisions = max(
         24,
         min(
@@ -171,12 +174,15 @@ def build_chamber_volume_mesh(
             abs(point[axis] / half_dimensions[axis])
             for axis in range(3)
         )
-        displacement = (
-            rock_field.sample(*world_point) * displacement_limit
-            + shape_noise(*world_point)
-            * shape_displacement_limit
-            * max(0.0, 1.0 - normalized_radius ** 8)
-        )
+        displacement = 0.0
+        if displacement_limit > 0.0:
+            displacement += rock_field.sample(*world_point) * displacement_limit
+        if shape_displacement_limit > 0.0:
+            displacement += (
+                shape_noise(*world_point)
+                * shape_displacement_limit
+                * max(0.0, 1.0 - normalized_radius ** 8)
+            )
         displacement *= 1.0 - floor_blend
         if any(
             abs(point[axis]) >= half_dimensions[axis] * 0.999
@@ -194,16 +200,17 @@ def build_chamber_volume_mesh(
             for axis in range(3)
         ]
         if floor_blend > 0.0:
-            floor_noise = (
-                0.8 * shape_noise(*world_point)
-                + 0.2 * rock_field.sample(*world_point)
-            )
-            floor_height = (
-                -half_height
-                + floor_relief
-                * floor_roughness
-                * (1.0 + floor_noise)
-            )
+            floor_height = -half_height
+            if floor_roughness > 0.0:
+                floor_noise = (
+                    0.8 * shape_noise(*world_point)
+                    + 0.2 * rock_field.sample(*world_point)
+                )
+                floor_height += (
+                    floor_relief
+                    * floor_roughness
+                    * (1.0 + floor_noise)
+                )
             if (
                 abs(sphere_point[0]) < 1e-8
                 and abs(sphere_point[1]) < 1e-8

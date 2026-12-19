@@ -68,7 +68,10 @@ def build_cave_mesh(
     if corridor_distortion_scale <= 0.0:
         raise ValueError("Corridor distortion scale must be positive.")
     if not MIN_ROCK_SHARPNESS <= rock_sharpness <= MAX_ROCK_SHARPNESS:
-        raise ValueError("Rock sharpness must be between 0.5 and 2.0.")
+        raise ValueError(
+            f"Rock sharpness must be between {MIN_ROCK_SHARPNESS} and "
+            f"{MAX_ROCK_SHARPNESS}."
+        )
     corridor_distortion = min(corridor_distortion, 2.0)
 
     half_width = tunnel_width * 0.5
@@ -350,10 +353,14 @@ def build_cave_mesh(
                     station.y + lateral_y * scaled_x + up_y * scaled_z,
                     station.z + up_z * scaled_z,
                 )
-                rock_noise = rock_field.sample(*surface_position)
+                rock_noise = (
+                    rock_field.sample(*surface_position)
+                    if roughness != 0.0 and portal_blend > 0.0
+                    else 0.0
+                )
                 displacement = (
                     rock_noise
-                    * (0.45 + 0.55 * portal_blend)
+                    * portal_blend
                     * (0.65 if station_index in opening_noise_stations else 1.0)
                     * roughness
                     * (1.4 if profile_index in wall_profile_indices else 1.0)

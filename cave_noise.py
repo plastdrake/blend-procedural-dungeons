@@ -6,8 +6,8 @@ from typing import Tuple
 
 ROCK_FEATURE_SIZE = 1.0
 ROCK_DISPLACEMENT_FRACTION = 0.6
-MIN_ROCK_SHARPNESS = 0.5
-MAX_ROCK_SHARPNESS = 2.0
+MIN_ROCK_SHARPNESS = 0.25
+MAX_ROCK_SHARPNESS = 4.0
 
 _GRADIENTS = (
     (1.0, 1.0, 0.0),
@@ -31,7 +31,8 @@ class RockNoiseField:
             raise ValueError("Rock noise scale must be positive.")
         if not MIN_ROCK_SHARPNESS <= sharpness <= MAX_ROCK_SHARPNESS:
             raise ValueError(
-                "Rock sharpness must be between 0.5 and 2.0."
+                f"Rock sharpness must be between {MIN_ROCK_SHARPNESS} and "
+                f"{MAX_ROCK_SHARPNESS}."
             )
         self.cell_size = ROCK_FEATURE_SIZE * scale
         self.seed = seed
@@ -109,29 +110,16 @@ class RockNoiseField:
         coordinates = tuple(
             coordinate / self.cell_size for coordinate in (x, y, z)
         )
-        warp = tuple(
-            self._gradient_noise(
-                coordinates[0] * 0.65,
-                coordinates[1] * 0.65,
-                coordinates[2] * 0.65,
-                salt,
-            )
-            for salt in (0x68BC21EB, 0x02E5BE93, 0x967A889B)
-        )
-        warped = tuple(
-            coordinates[axis] + 0.28 * warp[axis]
-            for axis in range(3)
-        )
         noise = (
-            0.58 * self._gradient_noise(*warped, 0xA511E9B3)
+            0.58 * self._gradient_noise(*coordinates, 0xA511E9B3)
             + 0.29
             * self._gradient_noise(
-                *(coordinate * 2.1 for coordinate in warped),
+                *(coordinate * 2.1 for coordinate in coordinates),
                 0x63D83595,
             )
             + 0.13
             * self._gradient_noise(
-                *(coordinate * 4.2 for coordinate in warped),
+                *(coordinate * 4.2 for coordinate in coordinates),
                 0x9E3779B9,
             )
         )

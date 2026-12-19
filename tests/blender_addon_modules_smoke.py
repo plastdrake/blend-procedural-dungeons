@@ -284,15 +284,24 @@ try:
         and properties["seed"].hard_min == 0
         and properties["segments"].default == 12
         and properties["segments"].hard_min == 3
-        and properties["segments"].hard_max == 64,
+        and properties["segments"].hard_max == 256,
         "Core integer property defaults or ranges changed.",
     )
     require(
         properties["tunnel_width"].default == 4.0
-        and properties["tunnel_width"].hard_min == 1.5
-        and properties["tunnel_width"].hard_max == 12.0
-        and properties["tunnel_width"].description == "Walkable passage width",
+        and properties["tunnel_width"].hard_min == 0.25
+        and properties["tunnel_width"].hard_max == 100.0
+        and properties["tunnel_width"].description
+        == "Passage width; very small values may be impassable",
         "Tunnel-width property contract changed.",
+    )
+    require(
+        properties["rock_noise_scale"].hard_max == 100.0
+        and properties["rock_sharpness"].hard_min == 0.25
+        and properties["rock_sharpness"].hard_max == 4.0
+        and abs(properties["merge_resolution"].hard_min - 0.05) < 1e-5
+        and properties["merge_resolution"].hard_max == 2.0,
+        "Expanded rock or mesh-resolution ranges changed.",
     )
     require(
         "cavecrafter_settings" in bpy.types.Scene.bl_rna.properties
@@ -308,6 +317,15 @@ try:
         ),
         "Scene or chamber-guide RNA properties were not registered.",
     )
+    require(
+        bpy.types.Object.bl_rna.properties["cavecrafter_width"].hard_max
+        == 1000.0
+        and bpy.types.Object.bl_rna.properties[
+            "cavecrafter_rock_noise_scale"
+        ].hard_max
+        == 100.0,
+        "Expanded chamber-guide ranges changed.",
+    )
 
     settings.generation_mode = "RANDOM"
     settings.seed = 23
@@ -317,7 +335,7 @@ try:
     settings.chamber_count = 0
     settings.side_passage_count = 0
     settings.loop_count = 0
-    settings.merge_resolution = 0.75
+    settings.merge_resolution = 2.0
     result = bpy.ops.mesh.cavecrafter_generate()
     require(result == {"FINISHED"}, "Procedural generation operator failed.")
     cave_object = bpy.context.view_layer.objects.active

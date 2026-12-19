@@ -39,14 +39,19 @@ try:
         bpy.ops.mesh.cavecrafter_add_guide(guide_kind="main") == {"FINISHED"},
         "Main guide creation failed.",
     )
+    scene.cursor.location = (5.0, 0.0, 0.0)
     require(
         bpy.ops.mesh.cavecrafter_add_chamber_guide() == {"FINISHED"},
         "Room volume creation failed.",
     )
     room = bpy.context.object
-    room.cavecrafter_width = 12.0
-    room.cavecrafter_length = 10.0
+    room.cavecrafter_width = 8.0
+    room.cavecrafter_length = 8.0
     room.cavecrafter_height = 8.0
+    require(
+        bpy.ops.mesh.cavecrafter_add_guide(guide_kind="branch") == {"FINISHED"},
+        "Branch guide creation failed.",
+    )
 
     require(
         bpy.ops.mesh.cavecrafter_generate() == {"FINISHED"},
@@ -76,6 +81,22 @@ try:
         require(
             not inconsistent_edges,
             "The merged room contains inconsistently wound faces.",
+        )
+        remaining_vertices = set(bm.verts)
+        component_count = 0
+        while remaining_vertices:
+            component_count += 1
+            pending = [remaining_vertices.pop()]
+            while pending:
+                vertex = pending.pop()
+                for edge in vertex.link_edges:
+                    neighbor = edge.other_vert(vertex)
+                    if neighbor in remaining_vertices:
+                        remaining_vertices.remove(neighbor)
+                        pending.append(neighbor)
+        require(
+            component_count == 1,
+            "The main tunnel, branch, and room are not a single connected mesh.",
         )
         require(
             any(edge.is_boundary for edge in bm.edges),

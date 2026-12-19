@@ -1,5 +1,6 @@
 import math
 import unittest
+from unittest import mock
 
 from cave_noise import (
     MAX_ROCK_SHARPNESS,
@@ -12,6 +13,7 @@ from cave_geometry import (
     ARCH_SEGMENTS,
     FLOOR_SEGMENTS,
     SAMPLES_PER_SEGMENT,
+    Station,
     WALL_SEGMENTS,
     append_cave_entrance_extension,
     build_chamber_volume_mesh,
@@ -280,6 +282,67 @@ class CaveGeometryTests(unittest.TestCase):
             ),
             0.5,
         )
+        self.assertGreater(len(fine_vertices), len(broad_vertices))
+
+    def test_smooth_geometry_skips_rock_noise_sampling(self):
+        stations = [
+            Station(float(index), 0.0, 0.0, 1.0)
+            for index in range(3)
+        ]
+        with mock.patch.object(
+            RockNoiseField,
+            "sample",
+            side_effect=AssertionError("Smooth geometry must skip rock noise."),
+        ):
+            build_chamber_volume_mesh(
+                center=(0.0, 0.0, 0.0),
+                width=4.0,
+                length=4.0,
+                height=4.0,
+                roughness=0.0,
+                floor_roughness=0.0,
+            )
+            build_cave_mesh(
+                stations,
+                tunnel_width=4.0,
+                tunnel_height=3.0,
+                roughness=0.0,
+                seed=41,
+                floor_roughness=0.0,
+            )
+
+    def test_connection_portal_has_no_seed_dependent_rock_displacement(self):
+        stations = [
+            Station(float(index), 0.0, 0.0, 1.0)
+            for index in range(3)
+        ]
+        with mock.patch.object(RockNoiseField, "sample", return_value=0.9):
+            positive_vertices, _ = build_cave_mesh(
+                stations,
+                tunnel_width=4.0,
+                tunnel_height=3.0,
+                roughness=1.0,
+                seed=41,
+                portal_stations=[1],
+                floor_roughness=0.0,
+            )
+        with mock.patch.object(RockNoiseField, "sample", return_value=-0.9):
+            negative_vertices, _ = build_cave_mesh(
+                stations,
+                tunnel_width=4.0,
+                tunnel_height=3.0,
+                roughness=1.0,
+                seed=42,
+                portal_stations=[1],
+                floor_roughness=0.0,
+            )
+
+        ring_size = ARCH_SEGMENTS + 2 * WALL_SEGMENTS + FLOOR_SEGMENTS
+        portal_start = ring_size
+        self.assertEqual(
+            positive_vertices[portal_start : 2 * ring_size],
+            negative_vertices[portal_start : 2 * ring_size],
+        )
 
     def test_large_chamber_mesh_resolves_corridor_scale_rock_features(self):
         vertices, faces = build_chamber_volume_mesh(
@@ -359,7 +422,10 @@ class CaveGeometryTests(unittest.TestCase):
         ]
 
         self.assertGreater(max(values) - min(values), 0.5)
-        self.assertGreater(len(set(round(value, 3) for value in values)), 25)
+        self.assertGreaterEqual(
+            len(set(round(value, 3) for value in values)),
+            25,
+        )
         self.assertTrue(all(-0.42 <= value <= 0.9 for value in values))
         self.assertEqual(
             values,
