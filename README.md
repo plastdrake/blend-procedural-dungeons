@@ -116,12 +116,13 @@ blender --command extension build
 Side passages and loops meet the main tunnel at wall portals. The generator
 places branch entrances on the tunnel wall and bridges the portal boundaries
 into the cave surface. A voxel union then cleans up those joins, removes
-zero-area faces, and reopens external entrances. Portal detection follows mesh
-topology, including small openings created by narrow tunnels. Nearby routes
-are rejected when they would intersect. Rock relief fades around passage
-openings, and portal bridges are kept smooth to avoid jagged protrusions into
-the connected passages. The generation report shows how many requested
-connections were placed.
+zero-area faces, locally smooths connection zones, and reopens external
+entrances. Sharp-edge markings are suppressed around joins. Portal detection
+follows mesh topology, including small openings created by narrow tunnels.
+Nearby routes are rejected when they would intersect. Rock relief fades around
+passage openings, and portal bridges are kept smooth to avoid jagged
+protrusions into the connected passages. The generation report shows how many
+requested connections were placed.
 
 ## License
 

@@ -6,6 +6,7 @@ from pathlib import Path
 
 import bmesh
 import bpy
+from mathutils import Vector
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -78,6 +79,23 @@ try:
         room_guides[0],
         settings.tunnel_width,
     )
+    connection_centers = [point for _, point, _ in fade_points]
+    for path in paths:
+        for main_station_index, own_station_index in path.attachments:
+            first = paths[0].stations[main_station_index][:3]
+            second = path.stations[own_station_index][:3]
+            connection_centers.append(
+                tuple((first[axis] + second[axis]) * 0.5 for axis in range(3))
+            )
+        for target_path_index, target_station_index, own_station_index in (
+            path.connections
+        ):
+            first = paths[target_path_index].stations[target_station_index][:3]
+            second = path.stations[own_station_index][:3]
+            connection_centers.append(
+                tuple((first[axis] + second[axis]) * 0.5 for axis in range(3))
+            )
+    connection_centers = list(dict.fromkeys(connection_centers))
     require(
         len(fade_points) >= 2,
         "The room openings did not receive rock-relief fade points.",
@@ -142,6 +160,24 @@ try:
                 sharp_edges is not None
                 and any(edge.value for edge in sharp_edges.data),
                 "The merged room has no angle-marked rock facets.",
+            )
+            nearby_sharp_edges = 0
+            for edge_index, edge in enumerate(cave.data.edges):
+                if not sharp_edges.data[edge_index].value:
+                    continue
+                edge_center = (
+                    cave.data.vertices[edge.vertices[0]].co
+                    + cave.data.vertices[edge.vertices[1]].co
+                ) * 0.5
+                if any(
+                    (edge_center - Vector(center)).length
+                    < settings.tunnel_width * 1.5
+                    for center in connection_centers
+                ):
+                    nearby_sharp_edges += 1
+            require(
+                nearby_sharp_edges == 0,
+                "The connected room contains marked sharp edges at joins.",
             )
     finally:
         bm.free()

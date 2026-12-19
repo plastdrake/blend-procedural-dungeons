@@ -5,6 +5,7 @@ import math
 import bmesh
 import bpy
 from mathutils import Quaternion, Vector
+from mathutils.kdtree import KDTree
 
 from .cave_meshes import (
     _boundary_loops,
@@ -136,6 +137,68 @@ def _recalculate_face_normals(mesh):
     mesh.update()
 
 
+def _smooth_connection_regions(mesh, centers, radius):
+    if not centers:
+        return
+
+    bm = bmesh.new()
+    try:
+        bm.from_mesh(mesh)
+        bm.verts.ensure_lookup_table()
+        center_tree = KDTree(len(centers))
+        for index, center in enumerate(centers):
+            center_tree.insert(Vector(center), index)
+        center_tree.balance()
+
+        vertex_bands = ([], [], [])
+        for vertex in bm.verts:
+            _, _, distance = center_tree.find(vertex.co)
+            if distance >= radius:
+                continue
+            relative_distance = distance / radius
+            if relative_distance < 0.35:
+                vertex_bands[0].append(vertex)
+            elif relative_distance < 0.7:
+                vertex_bands[1].append(vertex)
+            else:
+                vertex_bands[2].append(vertex)
+
+        for _ in range(3):
+            for vertices, factor in zip(vertex_bands, (0.3, 0.2, 0.1)):
+                if vertices:
+                    bmesh.ops.smooth_vert(
+                        bm,
+                        verts=vertices,
+                        factor=factor,
+                        use_axis_x=True,
+                        use_axis_y=True,
+                        use_axis_z=True,
+                    )
+
+        bm.normal_update()
+        bm.to_mesh(mesh)
+    finally:
+        bm.free()
+    mesh.update()
+
+
+def _clear_connection_sharp_edges(mesh, centers, radius):
+    sharp_edges = mesh.attributes.get("sharp_edge")
+    if not centers or sharp_edges is None:
+        return
+
+    center_tree = KDTree(len(centers))
+    for index, center in enumerate(centers):
+        center_tree.insert(Vector(center), index)
+    center_tree.balance()
+    for edge_index, edge in enumerate(mesh.edges):
+        first = mesh.vertices[edge.vertices[0]].co
+        second = mesh.vertices[edge.vertices[1]].co
+        edge_center = (first + second) * 0.5
+        if center_tree.find(edge_center)[2] < radius:
+            sharp_edges.data[edge_index].value = False
+
+
 def _room_connection_fade_points(paths, room_guide, tunnel_width):
     center, width, length, height, rotation, _, shape_distortion = room_guide
     half_dimensions = (width * 0.5, length * 0.5, height * 0.5)
@@ -212,6 +275,7 @@ class CAVECRAFTER_OT_generate(bpy.types.Operator):
     def execute(self, context):
         settings = context.scene.cavecrafter_settings
         try:
+            connection_centers = []
             if settings.generation_mode == "GUIDES":
                 (
                     main_points,
@@ -248,6 +312,7 @@ class CAVECRAFTER_OT_generate(bpy.types.Operator):
                         settings.tunnel_width,
                     )
                     for path_index, point, _ in connection_fade_points:
+                        connection_centers.append(point)
                         nearest_station = min(
                             range(len(paths[path_index].stations)),
                             key=lambda station_index: math.dist(
@@ -300,6 +365,32 @@ class CAVECRAFTER_OT_generate(bpy.types.Operator):
                 )
                 room_meshes = []
                 room_connection_fade_stations = None
+            for path_index, path in enumerate(paths):
+                for main_station_index, own_station_index in path.attachments:
+                    first = paths[0].stations[main_station_index][:3]
+                    second = path.stations[own_station_index][:3]
+                    connection_centers.append(
+                        tuple(
+                            (first[axis] + second[axis]) * 0.5
+                            for axis in range(3)
+                        )
+                    )
+                for (
+                    target_path_index,
+                    target_station_index,
+                    own_station_index,
+                ) in path.connections:
+                    first = paths[target_path_index].stations[
+                        target_station_index
+                    ][:3]
+                    second = path.stations[own_station_index][:3]
+                    connection_centers.append(
+                        tuple(
+                            (first[axis] + second[axis]) * 0.5
+                            for axis in range(3)
+                        )
+                    )
+            connection_centers = list(dict.fromkeys(connection_centers))
             vertices, faces = build_cave_system_mesh(
                 paths=paths,
                 tunnel_width=settings.tunnel_width,
@@ -390,9 +481,19 @@ class CAVECRAFTER_OT_generate(bpy.types.Operator):
                 entrances,
                 settings.merge_resolution,
             )
+            _smooth_connection_regions(
+                mesh,
+                connection_centers,
+                settings.tunnel_width * 1.5,
+            )
             _recalculate_face_normals(mesh)
             if hasattr(mesh, "set_sharp_from_angle"):
-                mesh.set_sharp_from_angle(angle=math.radians(55.0))
+                mesh.set_sharp_from_angle(angle=math.radians(75.0))
+                _clear_connection_sharp_edges(
+                    mesh,
+                    connection_centers,
+                    settings.tunnel_width * 1.5,
+                )
             for polygon in mesh.polygons:
                 polygon.use_smooth = True
         except (RuntimeError, ValueError) as error:
